@@ -13,6 +13,13 @@ target_include_directories(mirage PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(mirage PRIVATE -Wall -Wextra -Wpedantic)
 
 if(PROJECT_IS_TOP_LEVEL)
+    # clangd looks in build/, so point it at whichever preset was configured last
+    if(CMAKE_EXPORT_COMPILE_COMMANDS)
+        file(
+            CREATE_LINK ${CMAKE_BINARY_DIR}/compile_commands.json
+            ${CMAKE_SOURCE_DIR}/build/compile_commands.json SYMBOLIC)
+    endif()
+
     enable_testing()
     add_executable(mirage_tests tests/tests.cpp)
     target_link_libraries(mirage_tests PRIVATE mirage::mirage)
