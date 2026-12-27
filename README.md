@@ -1,5 +1,7 @@
 # mirage
 
+[![ci](https://github.com/noxfaust/mirage/actions/workflows/ci.yml/badge.svg)](https://github.com/noxfaust/mirage/actions/workflows/ci.yml)
+
 An exchange simulator for testing trading strategies before they touch real money. I want strategies to
 connect to it exactly like a real venue, and tests to make it misbehave like one: halts, rejects, self-trades,
 feed gaps, stalls.
