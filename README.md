@@ -9,7 +9,9 @@ feed gaps, stalls.
 What's here so far:
 
 - a venue-agnostic matching engine (price-time priority, limit/market, DAY/IOC/FOK, post-only, cancel/replace,
-  self-trade prevention, tick/lot/quantity/price-band checks, halts), configured per instrument
+  self-trade prevention, tick tables, lot and quantity checks), configured per instrument
+- trading phases on a schedule (closed, auction, continuous, halted), auctions that uncross at one price, and
+  price limits that reject orders, halt trading or start an auction
 - a market data feed that sequences updates and can drop, duplicate, reorder or stall packets, plus snapshots
   for recovery
 - a backdoor for tests to steer all of it
@@ -31,7 +33,7 @@ ctest --preset debug
 
 using namespace mirage;
 
-Exchange exchange{.engine = Engine({{.id = 1, .symbol = "ESZ6", .tick_size = 25}})};
+Exchange exchange{.engine = Engine({{.id = 1, .symbol = "ESZ6", .tick_table = {{.tick = 25}}}})};
 
 // arrange the book as some other trader
 control(exchange, backdoor::InjectOrder{.order = {.trader = 9, .instrument = 1, .side = Side::SELL,

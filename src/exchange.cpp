@@ -25,12 +25,17 @@ auto submit(Exchange& exchange, const Request& request, Ns now) -> Delivery
     return deliver(exchange, exchange.engine.handle(request, now), now);
 }
 
+auto advance(Exchange& exchange, Ns now) -> Delivery
+{
+    return deliver(exchange, exchange.engine.advance(now), now);
+}
+
 auto snapshot(const Exchange& exchange, InstrumentId instrument) -> Snapshot
 {
     return {
         .seq = exchange.feed.last_seq(),
         .instrument = instrument,
-        .status = exchange.engine.status(instrument).value_or(TradingStatus::OPEN),
+        .status = exchange.engine.status(instrument).value_or(TradingStatus::CLOSED),
         .orders = exchange.engine.orders(instrument),
     };
 }
@@ -42,15 +47,9 @@ auto control(Exchange& exchange, const backdoor::Command& command, Ns now) -> De
     auto& feed = exchange.feed;
     return std::visit(
         detail::Overloaded{
-            [&](const Halt& c)
+            [&](const SetStatus& c)
             {
-                return deliver(
-                    exchange, engine.set_status(c.instrument, TradingStatus::HALTED, now), now);
-            },
-            [&](const Resume& c)
-            {
-                return deliver(
-                    exchange, engine.set_status(c.instrument, TradingStatus::OPEN, now), now);
+                return deliver(exchange, engine.set_status(c.instrument, c.status, now), now);
             },
             [&](const RejectNext& c)
             {

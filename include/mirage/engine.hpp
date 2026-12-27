@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <list>
 #include <map>
 #include <unordered_map>
@@ -86,6 +87,7 @@ enum class MdType
 };
 
 // market-by-order update; for TRADE, order_id is the passive order and side is the aggressor's
+// (auction trades have no aggressor: order_id is 0)
 struct MdUpdate
 {
     MdType type = MdType::ADD;
@@ -95,7 +97,7 @@ struct MdUpdate
     Price price = 0;
     Qty qty = 0;
     TradeId trade_id = 0;
-    TradingStatus status = TradingStatus::OPEN;
+    TradingStatus status = TradingStatus::CONTINUOUS;
     Ns time = 0;
 };
 
@@ -123,7 +125,10 @@ class Engine
 public:
     explicit Engine(const std::vector<Instrument>& instruments);
 
+    // applies due phase changes first, so the request sees the right phase
     auto handle(const Request& request, Ns now) -> Output;
+    // applies phase changes due by `now`: schedule and timed halts or auctions after a limit breach
+    auto advance(Ns now) -> Output;
 
     // backdoor hooks; strategies never reach these
     auto set_status(InstrumentId instrument, TradingStatus status, Ns now) -> Output;
@@ -147,8 +152,11 @@ private:
     struct Book
     {
         Instrument instrument;
-        TradingStatus status = TradingStatus::OPEN;
+        TradingStatus status = TradingStatus::CONTINUOUS;
         std::optional<Price> reference_price{};
+        std::optional<Price> last_price{};
+        // sorted by time
+        std::vector<PhaseChange> pending{};
         Bids bids{};
         Asks asks{};
     };
@@ -167,15 +175,25 @@ private:
 
     auto take_injected_reject() noexcept -> RejectReason;
     auto check_price(const Book& book, Price price) const -> RejectReason;
+    // the limit a trade at `price` breaks; `last_price` is the one from before the order matched
+    auto broken_limit(const Book& book, std::optional<Price> last_price, Price price) const
+        -> const PriceLimit*;
     auto check_qty(const Book& book, Qty qty) const -> RejectReason;
     // quantity `order` could trade right now, honouring STP
     auto fillable_qty(const Book& book, const RestingOrder& order, bool is_market) const -> Qty;
     // matches `order` against the book; returns false if STP cancelled the aggressor
     auto match(Book& book, RestingOrder& order, bool is_market, Ns now, Output& out) -> bool;
+    void uncross(Book& book, Ns now, Output& out);
+    // publishes a resting order after it traded: shrunk in place, or gone
+    void settle(Book& book, RestingOrder& resting, Ns now, Output& out);
+    void change_status(Book& book, TradingStatus status, Ns now, Output& out);
+    void on_limit_broken(Book& book, const PriceLimit& limit, Ns now, Output& out);
+    void pull_all(Book& book, CancelReason reason, Ns now, Output& out);
     void rest(Book& book, RestingOrder order, Ns now, Output& out);
     auto remove(Location location) -> RestingOrder;
 
-    std::unordered_map<InstrumentId, Book> m_books;
+    // ordered so multi-instrument output is deterministic
+    std::map<InstrumentId, Book> m_books;
     std::unordered_map<OrderId, Location> m_orders;
     OrderId m_next_order_id = 1;
     TradeId m_next_trade_id = 1;

@@ -28,24 +28,23 @@ struct Snapshot
 {
     SeqNum seq = 0;
     InstrumentId instrument = 0;
-    TradingStatus status = TradingStatus::OPEN;
+    TradingStatus status = TradingStatus::CLOSED;
     std::vector<RestingOrder> orders{};
 };
 
 auto submit(Exchange& exchange, const Request& request, Ns now) -> Delivery;
+// runs scheduled phase changes due by `now`; a server calls it on a timer
+auto advance(Exchange& exchange, Ns now) -> Delivery;
 auto snapshot(const Exchange& exchange, InstrumentId instrument) -> Snapshot;
 
 namespace backdoor
 {
 
-struct Halt
+// halt, resume, start or end an auction, close; leaving an auction uncrosses the book
+struct SetStatus
 {
     InstrumentId instrument = 0;
-};
-
-struct Resume
-{
-    InstrumentId instrument = 0;
+    TradingStatus status = TradingStatus::HALTED;
 };
 
 // the next `count` requests from anyone are rejected with `reason`
@@ -85,7 +84,7 @@ struct ResumeFeed
 };
 
 using Command = std::variant<
-    Halt, Resume, RejectNext, ClearBook, InjectOrder, SetFeedFaults, DropPackets, PauseFeed,
+    SetStatus, RejectNext, ClearBook, InjectOrder, SetFeedFaults, DropPackets, PauseFeed,
     ResumeFeed>;
 
 }  // namespace backdoor
