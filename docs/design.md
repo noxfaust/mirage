@@ -1,56 +1,113 @@
 # mirage design
 
-mirage is an exchange simulator for testing trading strategies safely. Strategies connect to it exactly like
-they connect to a real venue (FIX and SBE), so the code under test is the code that goes live. Tests steer it
-through a backdoor to reproduce what happens in reality: halts, rejects, self-trades, feed gaps, outages.
+mirage is a fake exchange for testing trading strategies safely. Strategies connect to it the same way they
+connect to a real exchange, so the code we test is the code that goes live. Tests use a backdoor to make it act
+like the real world: halts, rejects, lost packets, dropped connections.
+
+It is not built for one exchange. Euronext and NSE come first, but adding another exchange should mostly mean
+writing files, not code.
 
 ## Goals
 
-- Venue agnostic: one matching core; tick size, lot size, quantity limits, price bands, allowed order types and
-  self-trade prevention come from per-instrument config, not code.
-- Deterministic: same seed and same inputs give the same output, so any failure replays exactly.
-- Backdoor: a control channel to arrange the market and inject faults without touching strategy code.
-- Market data simulator: sequenced packets with injectable drops, duplicates, reordering and stalls, plus
-  snapshots for recovery.
+- **Any exchange.** One engine. Each exchange is described by a venue pack: rules, message layouts and field
+  mapping.
+- **Same result every time.** Same seed and same inputs give the same output, so any failure can be replayed.
+- **Backdoor.** Tests set up the market and break things on purpose without touching strategy code.
+- **Real protocols.** Strategies use their real FIX engine (e.g. QuickFIX) or binary client, unchanged.
 
 ## Non-goals (for now)
 
-- Being a real exchange (no persistence, no clearing).
-- Ultra-low latency. Correctness first; optimise the book once benchmarks say so.
+- Being a real exchange: no saving to disk, no clearing.
+- Lowest possible latency. Correct first; make it fast once benchmarks say so.
+- Scripting inside venue packs. Rules too odd for config become a small, named engine feature that the config
+  turns on (e.g. pro-rata matching).
 
 ## Approaches considered
 
-1. Hard-code one venue per simulator: fastest start, but every new venue is a rewrite.
-2. Venue-agnostic core plus config and protocol adapters: chosen. The core sees plain structs; FIX and SBE
-   adapters translate. SBE adapters read the venue's published XML schema instead of hand-written layouts.
-3. Wrap an existing open-source engine: none cover the backdoor and fault injection we need.
+1. **One simulator per exchange.** Quick to start, but every new exchange is a rewrite.
+2. **Generic engine plus code adapters per exchange.** Better, but each exchange still needs new C++.
+3. **Generic engine plus venue packs (chosen).** Rules, message layouts and mapping are files. New C++ is only
+   needed for a new session protocol family, and there are few of those.
+4. **Wrap an existing engine or FIX library on the exchange side.** Libraries try hard to stop the protocol
+   mistakes the backdoor needs to make on purpose.
+
+## What changes from one exchange to another
+
+| Part | Examples | Where it lives |
+|---|---|---|
+| Market rules | tick tables, lot size, price limits, order types, self-trade rules, FIFO or pro-rata, trading phases, auctions, schedule | `venue.toml` |
+| Message layout | fields, order, types, byte order | schema file: FIX dictionary XML, SBE XML, or a layout file for fixed structs |
+| Field mapping | venue `Price` with 4 decimals to engine `price`, venue order type `2` to `LIMIT` | `mapping.toml` |
+| Session rules | login, heartbeats, sequence numbers, recovering missed messages | C++, one module per protocol family |
+
+## Venue packs
+
+```
+venues/
+  euronext/
+    venue.toml        rules, phases, tick tables, instruments, ports
+    oe-fix.xml        FIX 5.0SP2 dictionary
+    md-sbe.xml        market data schema
+    mapping.toml      venue fields <-> engine fields
+  nse/
+    venue.toml
+    nnf.layout        order entry struct layouts
+    tbt.layout        market data struct layouts
+    mapping.toml
+```
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    S[Strategy] <-- orders, fills --> A[FIX / SBE adapter]
-    A <--> E[Engine]
-    E -- book changes --> F[Feed]
-    F -- market data --> S
-    T[Test] -- backdoor --> E & F
+    S[Strategy] <--> P[Session]
+    P <--> C[Codec]
+    C <--> M[Mapping]
+    M <--> E[Engine]
+    E --> F[Feed]
+    F --> C
+    T[Test] -- backdoor --> E & F & P
 ```
 
-- **Engine**: keeps the order books and matches orders. Best price first, then first come first served.
-- **Feed**: sends book changes out as numbered packets. It can lose, repeat or shuffle them on purpose.
-- **Backdoor**: lets a test control both: stop trading, reject orders, clear the book, break the feed.
-- **Adapter**: speaks FIX or SBE to the strategy and plain structs to the engine. Not built yet.
+- **Session**: talks to the strategy over TCP or UDP: login, heartbeats, sequence numbers, recovery. One module
+  per family: FIX, SBE over TCP, fixed binary (NNF style), SoupBinTCP, multicast feed with recovery.
+- **Codec**: turns bytes into named fields and back, using the schema file. One codec for FIX tag=value and one
+  for binary; the binary one handles both SBE and fixed structs.
+- **Mapping**: turns named fields into engine requests and engine results back into venue messages, using
+  `mapping.toml`.
+- **Engine**: keeps the order books and matches orders, using the rules in `venue.toml`. It knows nothing
+  about protocols.
+- **Feed**: numbers book changes and sends them out. It can lose, repeat, shuffle or hold them on purpose.
+- **Backdoor**: lets a test control the engine, the feed and the sessions: stop trading, reject orders, clear the
+  book, break the feed, drop a connection, skip a sequence number, hold back acks.
 - Time comes from the caller, so tests can fake the clock.
+
+## How we check it is generic
+
+Besides Euronext and NSE, build a third venue pack from fully public specs: NASDAQ OUCH (orders) and ITCH
+(market data). If that needs no engine or codec changes, the design holds.
 
 ## Milestones
 
-1. Core: engine, feed, backdoor, tests. (done in the first commit series)
-2. FIX 4.4 session layer (logon, heartbeat, sequence numbers, resend) and order entry over TCP.
-3. SBE codec driven by schema XML; iLink 3 style order entry and MDP 3.0 style UDP feed with snapshot channel.
-4. Backdoor over the network plus scenario scripts; latency model (ack and feed delay with jitter); replay of
-   recorded market data merged into the book; auctions, pro-rata matching, stops, icebergs.
+1. **Core** (done): engine, feed, backdoor, tests, CI.
+2. **Engine rules**: tick tables by price, trading phases and schedule, opening and closing auctions, dynamic
+   price limits (collars, bands) that halt or reject.
+3. **Venue config**: `venue.toml` loaded with toml++, and a `mirage` server program that runs a venue pack.
+4. **Binary codec**: schema-driven, tested with OUCH and ITCH packs.
+5. **FIX**: tag=value codec, session layer (logon, heartbeat, sequence numbers, resend, gap fill), FIX 5.0SP2
+   first, 4.2 and 4.4 through the same code. Tested with a real QuickFIX client.
+6. **Euronext pack**: FIX order entry, SBE market data.
+7. **NSE pack**: NNF order entry, TBT market data.
+8. **Later**: backdoor over the network with scenario scripts, latency model, replay of recorded market data,
+   pro-rata, stops, icebergs.
+
+## Open questions
+
+- Which venue first, Euronext or NSE?
+- Venue spec documents (Euronext Optiq OEG/MDG, NSE NNF/TBT) are needed for milestones 6 and 7.
+- The strategy's QuickFIX settings and logs would show the exact FIX version and fields.
 
 ## Left to the builder
 
-- Book data structure (std::map + std::list now, flagged as a shortcut).
-- Exact FIX tag set per venue; chosen when we know which venues the strategies trade.
+- Book data structure (std::map + std::list now, marked as a shortcut).
+- Schema format for fixed structs; keep it close to SBE's XML so one codec reads both.
