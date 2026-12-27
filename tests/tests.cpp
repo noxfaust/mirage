@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "mirage/engine.hpp"
+#include "mirage/exchange.hpp"
+#include "mirage/feed.hpp"
 
 using namespace mirage;
 
@@ -288,8 +290,155 @@ static void engine_tests()
     }
 }
 
+static auto seqs(const std::vector<Packet>& packets) -> std::vector<SeqNum>
+{
+    std::vector<SeqNum> result;
+    for (const auto& p : packets)
+    {
+        result.push_back(p.seq);
+    }
+    return result;
+}
+
+static auto one_update() -> std::vector<MdUpdate>
+{
+    return {MdUpdate{.type = MdType::ADD, .instrument = ES}};
+}
+
+static void feed_tests()
+{
+    // clean feed: one packet per publish, consecutive sequence numbers, nothing for empty input
+    {
+        Feed feed;
+        expect(seqs(feed.publish(one_update(), 0)), {1});
+        expect(seqs(feed.publish({}, 0)), {});
+        expect(seqs(feed.publish(one_update(), 0)), {2});
+    }
+
+    // dropped packets still consume a sequence number, so the receiver sees a gap
+    {
+        Feed feed;
+        feed.drop_next(2);
+        expect(seqs(feed.publish(one_update(), 0)), {});
+        expect(seqs(feed.publish(one_update(), 0)), {});
+        expect(seqs(feed.publish(one_update(), 0)), {3});
+    }
+
+    // certain reorder: every other packet is held and sent after its successor
+    {
+        Feed feed;
+        feed.set_faults({.reorder = 1});
+        expect(seqs(feed.publish(one_update(), 0)), {});
+        expect(seqs(feed.publish(one_update(), 0)), {2, 1});
+        expect(seqs(feed.publish(one_update(), 0)), {});
+        expect(seqs(feed.publish(one_update(), 0)), {4, 3});
+    }
+
+    // certain duplicate sends each packet twice
+    {
+        Feed feed;
+        feed.set_faults({.duplicate = 1});
+        expect(seqs(feed.publish(one_update(), 0)), {1, 1});
+    }
+
+    // pause holds sequenced packets and resume bursts them in order
+    {
+        Feed feed;
+        feed.pause();
+        expect(seqs(feed.publish(one_update(), 0)), {});
+        expect(seqs(feed.publish(one_update(), 0)), {});
+        expect(seqs(feed.resume()), {1, 2});
+        expect(seqs(feed.publish(one_update(), 0)), {3});
+    }
+
+    // random faults are deterministic for a seed
+    {
+        auto run = [](std::uint64_t seed)
+        {
+            Feed feed(seed);
+            feed.set_faults({.drop = 0.2, .duplicate = 0.2, .reorder = 0.2});
+            std::vector<SeqNum> all;
+            for (int i = 0; i < 200; ++i)
+            {
+                auto sent = seqs(feed.publish(one_update(), i));
+                all.insert(all.end(), sent.begin(), sent.end());
+            }
+            return all;
+        };
+        expect(run(7), run(7));
+        expect(run(7) != run(8), true);
+    }
+}
+
+static void exchange_tests()
+{
+    auto make = []
+    {
+        return Exchange{.engine = Engine({{.id = ES, .symbol = "ESZ6", .tick_size = 25}})};
+    };
+
+    // a trade reaches both traders and goes out as one sequenced packet
+    {
+        auto exchange = make();
+        submit(exchange, limit(ALICE, Side::SELL, 5000, 1), 0);
+        auto d = submit(exchange, limit(BOB, Side::BUY, 5000, 1), 1);
+        expect(d.execs.size(), std::size_t{3});
+        expect(seqs(d.packets), {2});
+        expect(d.packets[0].updates[0].type, MdType::TRADE);
+    }
+
+    // snapshot carries the book and the last sequence number for recovery after a gap
+    {
+        auto exchange = make();
+        control(exchange, backdoor::DropPackets{.count = 1}, 0);
+        expect(seqs(submit(exchange, limit(ALICE, Side::BUY, 5000, 1), 0).packets), {});
+        auto snap = snapshot(exchange, ES);
+        expect(snap.seq, SeqNum{1});
+        expect(snap.orders.size(), std::size_t{1});
+        expect(snap.orders[0].price, Price{5000});
+    }
+
+    // backdoor: halt publishes status, blocks trading, resume reopens
+    {
+        auto exchange = make();
+        auto halted = control(exchange, backdoor::Halt{.instrument = ES}, 0);
+        expect(halted.packets[0].updates[0].status, TradingStatus::HALTED);
+        expect(
+            submit(exchange, limit(ALICE, Side::BUY, 5000, 1), 1).execs[0].reject_reason,
+            RejectReason::MARKET_CLOSED);
+        control(exchange, backdoor::Resume{.instrument = ES}, 2);
+        expect(submit(exchange, limit(ALICE, Side::BUY, 5000, 1), 3).execs[0].type, ExecType::NEW);
+        expect(snapshot(exchange, ES).status, TradingStatus::OPEN);
+    }
+
+    // backdoor: inject as another trader, then clear the book
+    {
+        auto exchange = make();
+        auto seeded = control(
+            exchange,
+            backdoor::InjectOrder{.order = std::get<NewOrder>(limit(BOB, Side::SELL, 5025, 10))},
+            0);
+        expect(seeded.execs[0].trader, BOB);
+        expect(seqs(seeded.packets), {1});
+        auto cleared = control(exchange, backdoor::ClearBook{.instrument = ES}, 1);
+        expect(cleared.execs[0].cancel_reason, CancelReason::EXCHANGE);
+        expect(snapshot(exchange, ES).orders.empty(), true);
+    }
+
+    // backdoor: stalled feed then burst
+    {
+        auto exchange = make();
+        control(exchange, backdoor::PauseFeed{}, 0);
+        expect(seqs(submit(exchange, limit(ALICE, Side::BUY, 5000, 1), 0).packets), {});
+        expect(seqs(submit(exchange, limit(ALICE, Side::BUY, 4975, 1), 0).packets), {});
+        expect(seqs(control(exchange, backdoor::ResumeFeed{}, 1).packets), {1, 2});
+    }
+}
+
 int main()
 {
     engine_tests();
+    feed_tests();
+    exchange_tests();
     std::println("all tests passed");
 }

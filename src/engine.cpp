@@ -4,17 +4,13 @@
 #include <cstdlib>
 #include <utility>
 
+#include "mirage/detail/overloaded.hpp"
+
 namespace mirage
 {
 
 namespace
 {
-
-template <typename... Fs>
-struct Overloaded : Fs...
-{
-    using Fs::operator()...;
-};
 
 auto opposite(Side side) noexcept -> Side
 {
@@ -105,7 +101,7 @@ auto Engine::handle(const Request& request, Ns now) -> Output
 {
     Output out;
     std::visit(
-        Overloaded{
+        detail::Overloaded{
             [&](const NewOrder& order)
             {
                 new_order(order, now, out);
