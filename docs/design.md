@@ -27,23 +27,23 @@ through a backdoor to reproduce what happens in reality: halts, rejects, self-tr
 
 ## Architecture
 
-```
-strategy --FIX/SBE--> [adapter] --Request--> Engine --ExecReport--> [adapter] --> strategy
-                                               |
-                                            MdUpdate
-                                               v
-                                             Feed --Packet (seq, faults)--> [SBE/MDP encoder] --> strategy
-test ------backdoor Command------> control(Exchange&) (halt, reject next, clear book, feed faults, ...)
+```mermaid
+flowchart LR
+    S[Strategy] -- orders --> A[FIX / SBE adapter]
+    A --> E[Engine]
+    E -- fills, rejects --> A
+    A --> S
+    E -- book changes --> F[Feed]
+    F -- market data --> S
+    T[Test] -- backdoor --> E
+    T -- backdoor --> F
 ```
 
-- `Engine`: books per instrument, price-time priority (FIFO), limit and market orders, DAY/IOC/FOK, post-only,
-  cancel, replace (quantity down at the same price keeps queue priority; anything else loses it), STP
-  (cancel resting or cancel aggressor), trading status (open/halted), validation with typed reject reasons.
-- `Feed`: one packet per engine step, sequence numbers assigned before faults so drops show up as gaps.
-  Market-by-order updates; market-by-price levels are derived by the encoder.
-- `backdoor`: a `Command` variant applied with `control()`. The network form of the backdoor parses into the same
-  commands.
-- Time is passed in as nanoseconds by the caller, so tests can run on a simulated clock.
+- **Engine**: keeps the order books and matches orders. Best price first, then first come first served.
+- **Feed**: sends book changes out as numbered packets. It can lose, repeat or shuffle them on purpose.
+- **Backdoor**: lets a test control both: stop trading, reject orders, clear the book, break the feed.
+- **Adapter**: speaks FIX or SBE to the strategy and plain structs to the engine. Not built yet.
+- Time comes from the caller, so tests can fake the clock.
 
 ## Milestones
 
