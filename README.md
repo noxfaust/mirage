@@ -1,0 +1,44 @@
+# mirage
+
+An exchange simulator for testing trading strategies before they touch real money. I want strategies to
+connect to it exactly like a real venue, and tests to make it misbehave like one: halts, rejects, self-trades,
+feed gaps, stalls.
+
+What's here so far:
+
+- a venue-agnostic matching engine (price-time priority, limit/market, DAY/IOC/FOK, post-only, cancel/replace,
+  self-trade prevention, tick/lot/quantity/price-band checks, halts), configured per instrument
+- a market data feed that sequences updates and can drop, duplicate, reorder or stall packets, plus snapshots
+  for recovery
+- a backdoor for tests to steer all of it
+
+Everything is deterministic: same seed and same inputs give the same output. FIX and SBE adapters are next; see
+`docs/design.md`.
+
+## Build
+
+```sh
+cmake --preset debug && cmake --build --preset debug
+ctest --preset debug
+```
+
+## Example
+
+```cpp
+#include "mirage/exchange.hpp"
+
+using namespace mirage;
+
+Exchange exchange{.engine = Engine({{.id = 1, .symbol = "ESZ6", .tick_size = 25}})};
+
+// arrange the book as some other trader
+control(exchange, backdoor::InjectOrder{.order = {.trader = 9, .instrument = 1, .side = Side::SELL,
+                                                  .price = 5000, .qty = 10}}, 0);
+
+// lose the next market data packet, then trade into the book
+control(exchange, backdoor::DropPackets{.count = 1}, 0);
+auto delivery = submit(exchange, NewOrder{.trader = 1, .instrument = 1, .side = Side::BUY,
+                                          .price = 5000, .qty = 4}, 1);
+// delivery.execs: NEW, then a TRADE for each side; delivery.packets: empty, the feed now has a gap
+auto recovery = snapshot(exchange, 1);  // book plus the sequence number to resume from
+```
