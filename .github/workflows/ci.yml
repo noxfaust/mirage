@@ -1,0 +1,19 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, asan]
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t mirage-build .
+      # SYS_PTRACE lets LeakSanitizer inspect the process inside the container
+      - run: docker run --rm --cap-add SYS_PTRACE -v "$PWD:/src" mirage-build cmake --workflow --preset ${{ matrix.preset }}
