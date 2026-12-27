@@ -29,14 +29,11 @@ through a backdoor to reproduce what happens in reality: halts, rejects, self-tr
 
 ```mermaid
 flowchart LR
-    S[Strategy] -- orders --> A[FIX / SBE adapter]
-    A --> E[Engine]
-    E -- fills, rejects --> A
-    A --> S
+    S[Strategy] <-- orders, fills --> A[FIX / SBE adapter]
+    A <--> E[Engine]
     E -- book changes --> F[Feed]
     F -- market data --> S
-    T[Test] -- backdoor --> E
-    T -- backdoor --> F
+    T[Test] -- backdoor --> E & F
 ```
 
 - **Engine**: keeps the order books and matches orders. Best price first, then first come first served.
