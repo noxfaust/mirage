@@ -62,7 +62,9 @@ if(PROJECT_IS_TOP_LEVEL)
         target_compile_definitions(
             quickfix_test PRIVATE MIRAGE_SERVER_PATH="$<TARGET_FILE:mirage_server>"
                                           QUICKFIX_SPEC_DIR="${quickfix_SOURCE_DIR}/spec")
-        add_dependencies(quickfix_test mirage_server)
+        # QuickFIX copies its headers into include/ during the build
+        add_dependencies(
+            quickfix_test mirage_server QUICKFIX_HEADERS_COPY QUICKFIX_ALLOCATOR_HEADERS_COPY)
         add_test(NAME quickfix COMMAND quickfix_test)
     endif()
 endif()
