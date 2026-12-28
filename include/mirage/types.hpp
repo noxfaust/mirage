@@ -8,7 +8,7 @@
 namespace mirage
 {
 
-// prices are integers in the instrument's own price units; tick_size uses the same units
+// prices are integers in the instrument's own price units; tick tables use the same units
 using Price = std::int64_t;
 using Qty = std::int64_t;
 using Ns = std::int64_t;
@@ -120,6 +120,8 @@ struct Instrument
 {
     InstrumentId id = 0;
     std::string symbol{};
+    // how protocols turn integer prices into decimals: 12505 with 2 decimals is 125.05
+    int price_decimals = 0;
     std::vector<TickBand> tick_table{{.from = 0, .tick = 1}};
     Qty lot_size = 1;
     Qty min_qty = 1;

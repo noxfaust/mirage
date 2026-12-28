@@ -43,8 +43,9 @@ constexpr Name<SelfTradePrevention> stp_names[] = {
 
 // keys an [[instrument]] may set; all but id and symbol may also go in [defaults]
 constexpr std::string_view shared_keys[] = {
-    "tick_table",    "lot_size",     "min_qty", "max_qty",        "reference_price", "static_limit",
-    "dynamic_limit", "allow_market", "stp",     "initial_status", "schedule",
+    "price_decimals",  "tick_table",   "lot_size",      "min_qty",      "max_qty",
+    "reference_price", "static_limit", "dynamic_limit", "allow_market", "stp",
+    "initial_status",  "schedule",
 };
 
 constexpr Ns ns_per_second = 1'000'000'000;
@@ -325,6 +326,14 @@ auto read_instrument(Reader& reader, const toml::table& own, const toml::table* 
         reader.fail(own, "instrument needs a symbol");
     }
 
+    if (auto decimals = integer("price_decimals"))
+    {
+        if (*decimals < 0 || *decimals > 9)
+        {
+            reader.fail(*field("price_decimals"), "price_decimals must be between 0 and 9");
+        }
+        instrument.price_decimals = static_cast<int>(*decimals);
+    }
     if (auto node = field("tick_table"))
     {
         instrument.tick_table = read_tick_table(reader, *node);
