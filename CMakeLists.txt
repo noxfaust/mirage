@@ -27,7 +27,7 @@ if(PROJECT_IS_TOP_LEVEL)
     endif()
 
     CPMAddPackage("gh:noxfaust/ouch@0.1.1")
-    add_executable(mirage_server app/main.cpp)
+    add_executable(mirage_server server/main.cpp)
     set_target_properties(mirage_server PROPERTIES OUTPUT_NAME mirage)
     target_link_libraries(mirage_server PRIVATE mirage::mirage ouch::ouch)
     target_compile_options(mirage_server PRIVATE -Wall -Wextra -Wpedantic)
