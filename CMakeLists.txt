@@ -38,4 +38,27 @@ if(PROJECT_IS_TOP_LEVEL)
     target_compile_options(mirage_tests PRIVATE -Wall -Wextra -Wpedantic)
     target_compile_definitions(mirage_tests PRIVATE MIRAGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME mirage_tests COMMAND mirage_tests)
+
+    # the strategies' FIX engine, to prove the server speaks FIX the way real clients expect
+    option(MIRAGE_QUICKFIX_TESTS "Test the FIX server with a real QuickFIX client" ON)
+    if(MIRAGE_QUICKFIX_TESTS)
+        CPMAddPackage(
+            NAME quickfix
+            GITHUB_REPOSITORY quickfix/quickfix
+            GIT_TAG v1.16.0
+            OPTIONS "QUICKFIX_SHARED_LIBS OFF" "QUICKFIX_EXAMPLES OFF" "QUICKFIX_TESTS OFF"
+                    "HAVE_SSL OFF" "HAVE_PYTHON3 OFF"
+                    # its default is lib/ in our source tree
+                    "QUICKFIX_LIB_OUTPUT_DIR ${CMAKE_BINARY_DIR}/lib")
+        # QuickFIX has undefined behaviour of its own; the sanitizers are for our code
+        target_compile_options(quickfix PRIVATE -fno-sanitize=all)
+        add_executable(mirage_quickfix_tests tests/quickfix_test.cpp)
+        target_link_libraries(mirage_quickfix_tests PRIVATE quickfix)
+        target_compile_options(mirage_quickfix_tests PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_definitions(
+            mirage_quickfix_tests PRIVATE MIRAGE_SERVER_PATH="$<TARGET_FILE:mirage_server>"
+                                          QUICKFIX_SPEC_DIR="${quickfix_SOURCE_DIR}/spec")
+        add_dependencies(mirage_quickfix_tests mirage_server)
+        add_test(NAME mirage_quickfix_tests COMMAND mirage_quickfix_tests)
+    endif()
 endif()

@@ -94,9 +94,11 @@ Besides Euronext and NSE, build a third venue pack from fully public specs: NASD
    price limits that reject, halt or start an auction.
 3. **Venue config** (done): `venue.toml` loaded with toml++ (`[defaults]` shared by all instruments, unknown keys
    are errors), and a `mirage` server program that runs a venue pack's trading day.
-4. **Binary codec**: schema-driven, tested with OUCH and ITCH packs.
-5. **FIX**: tag=value codec, session layer (logon, heartbeat, sequence numbers, resend, gap fill), FIX 5.0SP2
-   first, 4.2 and 4.4 through the same code. Tested with a real QuickFIX client.
+4. **FIX** (done): tag=value codec, session layer (logon, heartbeat, sequence numbers that survive reconnects,
+   resend, gap fill), order entry in FIX 4.2, 4.4 and 5.0 SP2 picked by each client's Logon, session faults, a
+   TCP server. Tested with a real QuickFIX client in all three versions. Moved ahead of the binary codec so
+   strategies can connect sooner.
+5. **Binary codec**: schema-driven, tested with OUCH and ITCH packs.
 6. **Euronext pack**: FIX order entry, SBE market data.
 7. **NSE pack**: NNF order entry, TBT market data.
 8. **Later**: backdoor over the network with scenario scripts, latency model, replay of recorded market data,
