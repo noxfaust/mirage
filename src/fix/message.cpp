@@ -49,7 +49,6 @@ auto garbled(std::string_view buffer) -> Frame
     };
 }
 
-// reads "tag=value<SOH>" at `pos`; nullopt if there is no complete field there
 auto field_at(std::string_view buffer, std::size_t pos)
     -> std::optional<std::pair<std::string_view, std::string_view>>
 {

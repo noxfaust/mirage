@@ -9,21 +9,19 @@
 namespace mirage
 {
 
-// the whole simulated venue: what protocol adapters and the backdoor talk to
 struct Exchange
 {
     Engine engine;
     Feed feed{};
 };
 
-// what goes back out: execution reports to traders and packets on the market data channel
 struct Delivery
 {
     std::vector<ExecReport> execs{};
     std::vector<Packet> packets{};
 };
 
-// book state for feed recovery; apply updates with seq greater than this one
+// for feed recovery: apply updates with seq greater than this one
 struct Snapshot
 {
     SeqNum seq = 0;
@@ -33,21 +31,20 @@ struct Snapshot
 };
 
 auto submit(Exchange& exchange, const Request& request, Ns now) -> Delivery;
-// runs scheduled phase changes due by `now`; a server calls it on a timer
 auto advance(Exchange& exchange, Ns now) -> Delivery;
 auto snapshot(const Exchange& exchange, InstrumentId instrument) -> Snapshot;
 
 namespace backdoor
 {
 
-// halt, resume, start or end an auction, close; leaving an auction uncrosses the book
+// leaving an auction uncrosses the book
 struct SetStatus
 {
     InstrumentId instrument = 0;
     TradingStatus status = TradingStatus::HALTED;
 };
 
-// the next `count` requests from anyone are rejected with `reason`
+// applies to every trader's requests
 struct RejectNext
 {
     int count = 1;
@@ -59,7 +56,7 @@ struct ClearBook
     InstrumentId instrument = 0;
 };
 
-// enters an order as any trader, ignoring RejectNext; for arranging the book
+// ignores RejectNext
 struct InjectOrder
 {
     NewOrder order{};

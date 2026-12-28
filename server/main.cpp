@@ -43,7 +43,6 @@ auto read_file(const std::filesystem::path& path) -> std::expected<std::string, 
     return text.str();
 }
 
-// byte offset of a 1 based line and column, for ouch
 auto offset_of(std::string_view text, std::size_t line, std::size_t column) -> std::size_t
 {
     std::size_t offset = 0;

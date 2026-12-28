@@ -55,7 +55,6 @@ enum class ExecType
     CANCEL_REJECTED,
 };
 
-// one report to one trader; adapters turn it into a FIX ExecutionReport, an SBE message, ...
 struct ExecReport
 {
     TraderId trader = 0;
@@ -119,7 +118,6 @@ struct RestingOrder
     Qty cum = 0;
 };
 
-// venue-agnostic matching: price-time priority books for a fixed set of instruments
 class Engine
 {
 public:
@@ -143,8 +141,7 @@ public:
     auto best(InstrumentId instrument, Side side) const -> std::optional<Price>;
 
 private:
-    // shortcut: std::map + std::list allocates per order; swap for flat arrays once benchmarks need
-    // it
+    // shortcut: std::map + std::list allocates per order; use flat arrays if benchmarks need it
     using Queue = std::list<RestingOrder>;
     using Bids = std::map<Price, Queue, std::greater<>>;
     using Asks = std::map<Price, Queue, std::less<>>;

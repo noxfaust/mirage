@@ -27,7 +27,7 @@ struct Packet
     std::vector<MdUpdate> updates{};
 };
 
-// venue-agnostic market data channel: sequences engine updates and damages them on purpose
+// sequences engine updates and damages them on purpose
 class Feed
 {
 public:

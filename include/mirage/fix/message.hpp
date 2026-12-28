@@ -31,12 +31,10 @@ auto find(const Message& message, int tag) -> std::optional<std::string_view>;
 // nullopt if the tag is missing or not a whole number
 auto find_int(const Message& message, int tag) -> std::optional<std::int64_t>;
 
-// the wire bytes: 8, 9, 35, the fields in order, then 10
 auto encode(std::string_view begin_string, const Message& message) -> std::string;
 
 enum class FrameStatus
 {
-    // wait for more bytes
     INCOMPLETE,
     // drop `consumed` bytes: bad framing or checksum, as FIX says to ignore such messages
     GARBLED,
@@ -51,7 +49,6 @@ struct Frame
     Message message{};
 };
 
-// reads the first message at the start of `buffer`
 auto decode(std::string_view buffer) -> Frame;
 
 // engine prices are integers with `decimals` implied decimal places; FIX prices are decimal text

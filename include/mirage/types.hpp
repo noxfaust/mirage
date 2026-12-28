@@ -115,7 +115,6 @@ struct PhaseChange
     TradingStatus status = TradingStatus::CONTINUOUS;
 };
 
-// venue rules for one tradable instrument
 struct Instrument
 {
     InstrumentId id = 0;

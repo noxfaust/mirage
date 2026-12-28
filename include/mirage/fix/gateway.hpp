@@ -84,13 +84,10 @@ public:
 
     auto on_bytes(ConnectionId connection, std::string_view bytes, Ns now) -> Actions;
     void on_disconnect(ConnectionId connection);
-    // runs the exchange clock and session heartbeats
     auto on_timer(Ns now) -> Actions;
-    // backdoor commands, with any reports they cause sent to the clients
     auto control(const backdoor::Command& command, Ns now) -> Actions;
     auto apply(const fault::Fault& fault, Ns now) -> Actions;
 
-    // the engine trader a client's orders belong to
     auto trader_of(std::string_view comp_id) const -> std::optional<TraderId>;
 
 private:
@@ -118,7 +115,7 @@ private:
         int decimals = 0;
         Qty qty = 0;
         Qty cum = 0;
-        // sum of price * quantity over fills, for AvgPx
+        // for AvgPx
         Price notional = 0;
     };
 

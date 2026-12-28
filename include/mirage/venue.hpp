@@ -13,7 +13,6 @@
 namespace mirage
 {
 
-// where FIX clients connect
 struct FixSettings
 {
     std::string comp_id = "MIRAGE";
@@ -23,7 +22,7 @@ struct FixSettings
     int port = 9878;
 };
 
-// a venue pack's venue.toml; instrument schedules are times of day until shifted onto a date
+// instrument schedules are times of day until instruments_for_day puts them on a date
 struct Venue
 {
     std::string name{};
@@ -31,7 +30,6 @@ struct Venue
     std::string timezone = "UTC";
     std::uint64_t seed = 1;
     std::vector<Instrument> instruments{};
-    // set when the pack has a [fix] table
     std::optional<FixSettings> fix{};
 };
 
@@ -46,7 +44,6 @@ struct ConfigError
 auto parse_venue(std::string_view text, std::string_view source_name)
     -> std::expected<Venue, ConfigError>;
 
-// the instruments with schedules moved from time of day onto the day starting at `midnight`
 auto instruments_for_day(const Venue& venue, Ns midnight) -> std::vector<Instrument>;
 
 }  // namespace mirage

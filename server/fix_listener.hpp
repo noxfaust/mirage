@@ -10,7 +10,6 @@
 namespace mirage::server
 {
 
-// the TCP side of FIX order entry: accepts clients and moves bytes between them and a gateway
 class FixListener
 {
 public:
@@ -24,9 +23,7 @@ public:
 
     // the port actually bound, which differs from the requested one when that was 0
     auto port() const noexcept -> int;
-    // waits up to `timeout` for network activity and hands it to the gateway
     void poll(fix::Gateway& gateway, Ns now, std::chrono::milliseconds timeout);
-    // writes the gateway's replies and closes the connections it asked to close
     void apply(const fix::Actions& actions);
 
 private:

@@ -14,14 +14,11 @@ namespace mirage::fix
 
 using MsgSeqNum = std::uint64_t;
 
-// what the session wants done after an input
 struct Step
 {
-    // wire bytes to write to the connection
     std::string bytes{};
-    // application messages for the gateway, in order
     std::vector<Message> app{};
-    // close the connection after writing `bytes`
+    // after writing `bytes`
     bool close = false;
 };
 
@@ -32,19 +29,17 @@ class Session
 public:
     Session(std::string our_comp_id, std::string their_comp_id);
 
-    // the counterparty's Logon, the first message on a fresh connection
+    // the first message on a fresh connection
     auto logon(const Message& logon, std::string begin_string, Ns now) -> Step;
-    // any later message on that connection
     auto receive(const Message& message, Ns now) -> Step;
-    // sequences and stores an application message; returns its bytes if they can go out now
+    // stores the message for resends; its bytes come back only if it can go out now
     auto send(Message message, Ns now) -> Step;
-    // heartbeats, test requests, and closing a silent connection
+    // also closes a connection that stays silent after a TestRequest
     auto on_timer(Ns now) -> Step;
     void disconnected() noexcept;
     // answers a Logon with a Logout instead
     auto refuse(std::string begin_string, std::string_view text, Ns now) -> Step;
 
-    // faults for the backdoor
     // the next messages jump `count` sequence numbers ahead, as if some were lost
     void skip_outgoing(MsgSeqNum count) noexcept;
     // application messages wait unsequenced until released, like a slow exchange
@@ -63,7 +58,7 @@ private:
         Ns sending_time = 0;
     };
 
-    // writes an admin message with a fresh sequence number; admin messages are never resent
+    // admin messages are never resent, only gap filled
     void send_admin(Message message, Ns now, Step& step);
     void write(MsgSeqNum seq, const Message& message, Ns now, Step& step, const Sent* resent);
     void resend(MsgSeqNum begin, MsgSeqNum end, Ns now, Step& step);
