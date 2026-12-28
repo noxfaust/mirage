@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,6 +13,16 @@
 namespace mirage
 {
 
+// where FIX clients connect
+struct FixSettings
+{
+    std::string comp_id = "MIRAGE";
+    // localhost by default, so nothing is exposed unless asked for
+    std::string host = "127.0.0.1";
+    // 0 picks a free port
+    int port = 9878;
+};
+
 // a venue pack's venue.toml; instrument schedules are times of day until shifted onto a date
 struct Venue
 {
@@ -20,6 +31,8 @@ struct Venue
     std::string timezone = "UTC";
     std::uint64_t seed = 1;
     std::vector<Instrument> instruments{};
+    // set when the pack has a [fix] table
+    std::optional<FixSettings> fix{};
 };
 
 // line and column are 1 based; 0 means the error has no position in the file

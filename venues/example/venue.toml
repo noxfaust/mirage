@@ -6,6 +6,12 @@ name = "example"
 timezone = "Europe/Paris"
 seed = 42
 
+# strategies connect here with FIX 4.2, 4.4 or 5.0 SP2 (FIXT.1.1); TargetCompID must be MIRAGE
+[fix]
+comp_id = "MIRAGE"
+host = "127.0.0.1"
+port = 9878
+
 # every instrument gets these unless it sets its own
 [defaults]
 # 12500 means 125.00 on the wire

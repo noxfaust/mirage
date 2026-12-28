@@ -1,9 +1,11 @@
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <expected>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <ouch/ouch.hpp>
 #include <print>
 #include <sstream>
@@ -12,7 +14,9 @@
 #include <thread>
 #include <utility>
 
+#include "fix_listener.hpp"
 #include "mirage/exchange.hpp"
+#include "mirage/fix/gateway.hpp"
 #include "mirage/venue.hpp"
 
 using namespace mirage;
@@ -143,13 +147,24 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    Exchange exchange{
-        .engine = Engine(instruments_for_day(*venue, *midnight)),
-        .feed = Feed(venue->seed),
-    };
+    auto instruments = instruments_for_day(*venue, *midnight);
+    Exchange exchange{.engine = Engine(instruments), .feed = Feed(venue->seed)};
+    auto fix_settings = venue->fix.value_or(FixSettings{});
+    fix::Gateway gateway(exchange, instruments, {.comp_id = fix_settings.comp_id});
+    std::optional<server::FixListener> listener;
+    if (venue->fix)
+    {
+        auto opened = server::FixListener::open(fix_settings.host, fix_settings.port);
+        if (!opened)
+        {
+            std::println(stderr, "mirage: {}", opened.error());
+            return 1;
+        }
+        listener.emplace(std::move(*opened));
+    }
     std::println("mirage: venue {} with {} instruments", venue->name, venue->instruments.size());
     // catch up on today's schedule before reporting where each instrument stands
-    advance(exchange, now_ns());
+    gateway.on_timer(now_ns());
     std::map<InstrumentId, std::pair<std::string, TradingStatus>> shown;
     for (const auto& instrument : venue->instruments)
     {
@@ -157,13 +172,30 @@ int main(int argc, char** argv)
         shown[instrument.id] = {instrument.symbol, status};
         std::println("{} {}", instrument.symbol, status_name(status));
     }
+    if (listener)
+    {
+        std::println(
+            "fix: listening on {}:{} as {}", fix_settings.host, listener->port(),
+            fix_settings.comp_id);
+    }
+    // the port line is how scripts and tests find a port picked by the system
+    std::fflush(stdout);
 
     std::signal(SIGINT, request_stop);
     std::signal(SIGTERM, request_stop);
-    // shortcut: polls the clock every millisecond; becomes the network event loop with FIX
+    // one thread: timers at least every millisecond, network traffic as soon as it arrives
     while (!g_stop)
     {
-        advance(exchange, now_ns());
+        auto actions = gateway.on_timer(now_ns());
+        if (listener)
+        {
+            listener->apply(actions);
+            listener->poll(gateway, now_ns(), std::chrono::milliseconds(1));
+        }
+        else
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
         for (auto& [id, entry] : shown)
         {
             auto& [symbol, status] = entry;
@@ -172,9 +204,9 @@ int main(int argc, char** argv)
             {
                 std::println("{} {} -> {}", symbol, status_name(status), status_name(current));
                 status = current;
+                std::fflush(stdout);
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     std::println("mirage: stopped");
 }

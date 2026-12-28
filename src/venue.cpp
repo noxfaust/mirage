@@ -399,7 +399,7 @@ auto parse_venue(std::string_view text, std::string_view source_name)
     const toml::table& root = parsed.table();
     Reader reader;
     Venue venue;
-    check_keys(reader, root, {"venue", "defaults", "instrument"}, "the file");
+    check_keys(reader, root, {"venue", "defaults", "instrument", "fix"}, "the file");
 
     if (auto node = root.get("venue"); !node)
     {
@@ -428,6 +428,33 @@ auto parse_venue(std::string_view text, std::string_view source_name)
                 reader.fail(*seed, "seed must not be negative");
             }
             venue.seed = static_cast<std::uint64_t>(value);
+        }
+    }
+
+    if (auto node = root.get("fix"))
+    {
+        if (auto table = read_table(reader, *node, "fix"))
+        {
+            check_keys(reader, *table, {"comp_id", "host", "port"}, "[fix]");
+            FixSettings fix;
+            if (auto comp_id = table->get("comp_id"))
+            {
+                fix.comp_id = read<std::string>(reader, *comp_id, "comp_id").value_or(fix.comp_id);
+            }
+            if (auto host = table->get("host"))
+            {
+                fix.host = read<std::string>(reader, *host, "host").value_or(fix.host);
+            }
+            if (auto port = table->get("port"))
+            {
+                auto value = read<std::int64_t>(reader, *port, "port").value_or(fix.port);
+                if (value < 0 || value > 65535)
+                {
+                    reader.fail(*port, "port must be between 0 and 65535");
+                }
+                fix.port = static_cast<int>(value);
+            }
+            venue.fix = fix;
         }
     }
 

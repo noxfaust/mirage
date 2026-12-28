@@ -663,6 +663,9 @@ static void venue_tests()
         expect(venue->name, std::string("example"));
         expect(venue->timezone, std::string("Europe/Paris"));
         expect(venue->seed, std::uint64_t{42});
+        expect(venue->fix.has_value(), true);
+        expect(venue->fix->port, 9878);
+        expect(venue->fix->comp_id, std::string("MIRAGE"));
         expect(venue->instruments.size(), std::size_t{2});
         const auto& acme = venue->instruments[0];
         const auto& globex = venue->instruments[1];
