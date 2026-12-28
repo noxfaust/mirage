@@ -33,11 +33,14 @@ if(PROJECT_IS_TOP_LEVEL)
     target_compile_options(mirage_server PRIVATE -Wall -Wextra -Wpedantic)
 
     enable_testing()
-    add_executable(mirage_tests tests/tests.cpp)
-    target_link_libraries(mirage_tests PRIVATE mirage::mirage)
-    target_compile_options(mirage_tests PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_definitions(mirage_tests PRIVATE MIRAGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-    add_test(NAME mirage_tests COMMAND mirage_tests)
+    foreach(
+        name IN ITEMS engine rules feed exchange venue fix_message fix_session fix_gateway)
+        add_executable(${name}_test tests/${name}_test.cpp)
+        target_link_libraries(${name}_test PRIVATE mirage::mirage)
+        target_compile_options(${name}_test PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_definitions(${name}_test PRIVATE MIRAGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+        add_test(NAME ${name} COMMAND ${name}_test)
+    endforeach()
 
     # the strategies' FIX engine, to prove the server speaks FIX the way real clients expect
     option(MIRAGE_QUICKFIX_TESTS "Test the FIX server with a real QuickFIX client" ON)
@@ -52,13 +55,14 @@ if(PROJECT_IS_TOP_LEVEL)
                     "QUICKFIX_LIB_OUTPUT_DIR ${CMAKE_BINARY_DIR}/lib")
         # QuickFIX has undefined behaviour of its own; the sanitizers are for our code
         target_compile_options(quickfix PRIVATE -fno-sanitize=all)
-        add_executable(mirage_quickfix_tests tests/quickfix_test.cpp)
-        target_link_libraries(mirage_quickfix_tests PRIVATE quickfix)
-        target_compile_options(mirage_quickfix_tests PRIVATE -Wall -Wextra -Wpedantic)
+        set_target_properties(quickfix PROPERTIES SYSTEM ON)
+        add_executable(quickfix_test tests/quickfix_test.cpp)
+        target_link_libraries(quickfix_test PRIVATE quickfix)
+        target_compile_options(quickfix_test PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_definitions(
-            mirage_quickfix_tests PRIVATE MIRAGE_SERVER_PATH="$<TARGET_FILE:mirage_server>"
+            quickfix_test PRIVATE MIRAGE_SERVER_PATH="$<TARGET_FILE:mirage_server>"
                                           QUICKFIX_SPEC_DIR="${quickfix_SOURCE_DIR}/spec")
-        add_dependencies(mirage_quickfix_tests mirage_server)
-        add_test(NAME mirage_quickfix_tests COMMAND mirage_quickfix_tests)
+        add_dependencies(quickfix_test mirage_server)
+        add_test(NAME quickfix COMMAND quickfix_test)
     endif()
 endif()

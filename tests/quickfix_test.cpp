@@ -1,6 +1,5 @@
-// Runs the real mirage server and trades against it with QuickFIX, the FIX engine strategies
-// use, in FIX 4.2, 4.4 and 5.0 SP2. QuickFIX checks every message we send against the official
-// data dictionaries and answers anything wrong with a session Reject, which fails the test.
+// QuickFIX checks every message we send against the official data dictionaries and answers
+// anything wrong with a session Reject, which fails the test.
 
 #include <quickfix/Application.h>
 #include <quickfix/MessageStore.h>
@@ -41,7 +40,6 @@ void expect(
     }
 }
 
-// the mirage binary on a fresh venue pack, on a port the system picks
 class Server
 {
 public:
@@ -164,7 +162,6 @@ public:
         m_changed.notify_all();
     }
 
-    // waits until `count` application messages have reached `comp_id`, then returns them
     auto wait_for(const std::string& comp_id, std::size_t count) -> std::vector<Received>
     {
         std::unique_lock lock(m_mutex);
