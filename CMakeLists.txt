@@ -6,8 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-include(cmake/CPM.cmake)
-CPMAddPackage("gh:marzer/tomlplusplus@3.5.2")
+include(cmake/TomlplusplusCPM.cmake)
 
 file(GLOB_RECURSE MIRAGE_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 add_library(mirage ${MIRAGE_SOURCES})
@@ -26,7 +25,7 @@ if(PROJECT_IS_TOP_LEVEL)
             ${CMAKE_SOURCE_DIR}/build/compile_commands.json SYMBOLIC)
     endif()
 
-    CPMAddPackage("gh:noxfaust/ouch@0.1.1")
+    include(cmake/OuchCPM.cmake)
     add_executable(mirage_server server/main.cpp server/fix_listener.cpp)
     set_target_properties(mirage_server PROPERTIES OUTPUT_NAME mirage)
     target_link_libraries(mirage_server PRIVATE mirage::mirage ouch::ouch)
@@ -45,17 +44,7 @@ if(PROJECT_IS_TOP_LEVEL)
     # the strategies' FIX engine, to prove the server speaks FIX the way real clients expect
     option(MIRAGE_QUICKFIX_TESTS "Test the FIX server with a real QuickFIX client" ON)
     if(MIRAGE_QUICKFIX_TESTS)
-        CPMAddPackage(
-            NAME quickfix
-            GITHUB_REPOSITORY quickfix/quickfix
-            GIT_TAG v1.16.0
-            OPTIONS "QUICKFIX_SHARED_LIBS OFF" "QUICKFIX_EXAMPLES OFF" "QUICKFIX_TESTS OFF"
-                    "HAVE_SSL OFF" "HAVE_PYTHON3 OFF"
-                    # its default is lib/ in our source tree
-                    "QUICKFIX_LIB_OUTPUT_DIR ${CMAKE_BINARY_DIR}/lib")
-        # QuickFIX has undefined behaviour of its own; the sanitizers are for our code
-        target_compile_options(quickfix PRIVATE -fno-sanitize=all)
-        set_target_properties(quickfix PROPERTIES SYSTEM ON)
+        include(cmake/QuickfixCPM.cmake)
         add_executable(quickfix_test tests/quickfix_test.cpp)
         target_link_libraries(quickfix_test PRIVATE quickfix)
         target_compile_options(quickfix_test PRIVATE -Wall -Wextra -Wpedantic)
