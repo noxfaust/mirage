@@ -15,6 +15,7 @@ What's here so far:
 - a market data feed that sequences updates and can drop, duplicate, reorder or stall packets, plus snapshots
   for recovery
 - a backdoor for tests to steer all of it
+- venue packs: a `venue.toml` describes an exchange's instruments and rules, and the `mirage` server runs it
 
 Everything is deterministic: same seed and same inputs give the same output. FIX and SBE adapters are next; see
 `docs/design.md`.
@@ -25,6 +26,23 @@ Everything is deterministic: same seed and same inputs give the same output. FIX
 cmake --preset debug && cmake --build --preset debug
 ctest --preset debug
 ```
+
+## Run a venue
+
+```sh
+./build/debug/bin/mirage venues/example
+```
+
+```
+mirage: venue example with 2 instruments
+ACME closed
+GLOBEX closed
+ACME closed -> auction
+```
+
+`venues/example/venue.toml` shows every setting. A mistake in it is reported at the exact line, and unknown keys
+are errors, so a typo can't quietly switch a rule off. The server only runs the trading day for now; strategies
+connect once the FIX milestone lands.
 
 ## Example
 

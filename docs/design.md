@@ -92,7 +92,8 @@ Besides Euronext and NSE, build a third venue pack from fully public specs: NASD
 1. **Core** (done): engine, feed, backdoor, tests, CI.
 2. **Engine rules** (done): tick tables by price, trading phases and schedule, auctions, static and dynamic
    price limits that reject, halt or start an auction.
-3. **Venue config**: `venue.toml` loaded with toml++, and a `mirage` server program that runs a venue pack.
+3. **Venue config** (done): `venue.toml` loaded with toml++ (`[defaults]` shared by all instruments, unknown keys
+   are errors), and a `mirage` server program that runs a venue pack's trading day.
 4. **Binary codec**: schema-driven, tested with OUCH and ITCH packs.
 5. **FIX**: tag=value codec, session layer (logon, heartbeat, sequence numbers, resend, gap fill), FIX 5.0SP2
    first, 4.2 and 4.4 through the same code. Tested with a real QuickFIX client.

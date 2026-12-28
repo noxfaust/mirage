@@ -1,0 +1,42 @@
+# An example venue pack: two instruments with an opening auction, continuous trading and a closing auction.
+# Prices and quantities are integers in the instrument's own units (here, cents).
+
+[venue]
+name = "example"
+timezone = "Europe/Paris"
+seed = 42
+
+# every instrument gets these unless it sets its own
+[defaults]
+tick_table = [
+    { from = 0, tick = 1 },
+    { from = 10000, tick = 5 },
+    { from = 50000, tick = 10 },
+]
+lot_size = 1
+max_qty = 100000
+stp = "cancel_resting"
+initial_status = "closed"
+# trades further than 10% from the reference price pause trading in a 5 minute auction
+static_limit = { bps = 1000, action = "auction", duration = 300 }
+# trades further than 2% from the last trade do the same
+dynamic_limit = { bps = 200, action = "auction", duration = 300 }
+schedule = [
+    { at = 07:15:00, status = "auction" },
+    { at = 09:00:00, status = "continuous" },
+    { at = 17:30:00, status = "auction" },
+    { at = 17:35:00, status = "closed" },
+]
+
+[[instrument]]
+id = 1
+symbol = "ACME"
+reference_price = 12500
+
+[[instrument]]
+id = 2
+symbol = "GLOBEX"
+reference_price = 64000
+lot_size = 10
+# this one rejects far-off orders instead of pausing
+static_limit = { bps = 1500, action = "reject" }
