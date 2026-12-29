@@ -36,7 +36,7 @@ writing files, not code.
 | Part | Examples | Where it lives |
 |---|---|---|
 | Market rules | tick tables, lot size, price limits, order types, self-trade rules, FIFO or pro-rata, trading phases, auctions, schedule | `venue.toml` |
-| Message layout | fields, order, types, byte order | schema file: FIX dictionary XML, SBE XML, or a layout file for fixed structs |
+| Message layout | fields, order, types, byte order | SBE XML compiled to C++ at build time by sbepp; fixed structs (ITCH, NNF) written as C++ structs |
 | Field mapping | venue `Price` with 4 decimals to engine `price`, venue order type `2` to `LIMIT` | `mapping.toml` |
 | Session rules | login, heartbeats, sequence numbers, recovering missed messages | C++, one module per protocol family |
 
@@ -47,12 +47,10 @@ venues/
   euronext/
     venue.toml        rules, phases, tick tables, instruments, ports
     oe-fix.xml        FIX 5.0SP2 dictionary
-    md-sbe.xml        market data schema
+    mdg-sbe.xml       Optiq market data schema, as Euronext publishes it
     mapping.toml      venue fields <-> engine fields
   nse/
     venue.toml
-    nnf.layout        order entry struct layouts
-    tbt.layout        market data struct layouts
     mapping.toml
 ```
 
@@ -71,8 +69,10 @@ flowchart LR
 
 - **Session**: talks to the strategy over TCP or UDP: login, heartbeats, sequence numbers, recovery. One module
   per family: FIX, SBE over TCP, fixed binary (NNF style), SoupBinTCP, multicast feed with recovery.
-- **Codec**: turns bytes into named fields and back, using the schema file. One codec for FIX tag=value and one
-  for binary; the binary one handles both SBE and fixed structs.
+- **Codec**: turns bytes into fields and back, all resolved at compile time. FIX tag=value is our own. SBE
+  codecs are generated from the venue's XML during the build by sbepp (`sbeppc_compile_schema` in CMake), so a
+  new schema release is a file swap. Fixed-layout protocols (ITCH, NNF) are plain C++ structs; a generator
+  would be more code than they are.
 - **Mapping**: turns named fields into engine requests and engine results back into venue messages, using
   `mapping.toml`.
 - **Router**: owns the exchange's clock and backdoor, and passes reports between order entry gateways so a
@@ -103,7 +103,7 @@ Besides Euronext and NSE, build a third venue pack from fully public specs: NASD
    resend, gap fill), order entry in FIX 4.2, 4.4 and 5.0 SP2 picked by each client's Logon, session faults, a
    TCP server. Tested with a real QuickFIX client in all three versions. Moved ahead of the binary codec so
    strategies can connect sooner.
-5. **Binary codec**: schema-driven, tested with OUCH and ITCH packs.
+5. **Binary codecs**: sbepp for SBE (Euronext Optiq schema compiled and tested), hand-written ITCH and OUCH.
 6. **Euronext pack**: FIX order entry, SBE market data.
 7. **NSE pack**: NNF order entry, TBT market data.
 8. **Later**: backdoor over the network with scenario scripts, latency model, replay of recorded market data,
@@ -118,4 +118,3 @@ Besides Euronext and NSE, build a third venue pack from fully public specs: NASD
 ## Left to the builder
 
 - Book data structure (std::map + std::list now, marked as a shortcut).
-- Schema format for fixed structs; keep it close to SBE's XML so one codec reads both.

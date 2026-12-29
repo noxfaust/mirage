@@ -7,6 +7,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 include(cmake/TomlplusplusCPM.cmake)
+include(cmake/SbeppCPM.cmake)
+
+sbeppc_compile_schema(
+    SCHEMA_FILE ${CMAKE_CURRENT_SOURCE_DIR}/venues/euronext/mdg-sbe.xml TARGET_NAME euronext_mdg
+    SCHEMA_NAME euronext_mdg)
 
 file(GLOB_RECURSE MIRAGE_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 add_library(mirage ${MIRAGE_SOURCES})
@@ -40,6 +45,11 @@ if(PROJECT_IS_TOP_LEVEL)
         target_compile_definitions(${name}_test PRIVATE MIRAGE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
         add_test(NAME ${name} COMMAND ${name}_test)
     endforeach()
+
+    add_executable(euronext_mdg_test tests/euronext_mdg_test.cpp)
+    target_link_libraries(euronext_mdg_test PRIVATE mirage::mirage euronext_mdg::euronext_mdg)
+    target_compile_options(euronext_mdg_test PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME euronext_mdg COMMAND euronext_mdg_test)
 
     # the strategies' FIX engine, to prove the server speaks FIX the way real clients expect
     option(MIRAGE_QUICKFIX_TESTS "Test the FIX server with a real QuickFIX client" ON)
