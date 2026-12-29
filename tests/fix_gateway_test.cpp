@@ -1,4 +1,5 @@
 #include "mirage/fix/gateway.hpp"
+#include "mirage/router.hpp"
 #include "support.hpp"
 
 using namespace mirage;
@@ -10,13 +11,13 @@ namespace
 struct FixClient
 {
     fix::Gateway* gateway = nullptr;
-    fix::ConnectionId connection = 1;
+    ConnectionId connection = 1;
     std::string comp_id = "CLIENT";
     std::string begin_string = "FIX.4.4";
     std::int64_t seq = 1;
     bool closed = false;
 
-    auto send(std::string type, std::vector<fix::Field> fields, Ns now = 0) -> fix::Actions
+    auto send(std::string type, std::vector<fix::Field> fields, Ns now = 0) -> Actions
     {
         fix::Message m{
             .type = std::move(type),
@@ -30,7 +31,7 @@ struct FixClient
         return gateway->on_bytes(connection, fix::encode(begin_string, m), now);
     }
 
-    auto take(const fix::Actions& actions) -> std::vector<fix::Message>
+    auto take(const Actions& actions) -> std::vector<fix::Message>
     {
         std::string bytes;
         for (const auto& out : actions.sends)
@@ -60,7 +61,7 @@ struct FixClient
 
     auto order(
         std::string id, std::string side, std::string price, std::string qty, std::string tif = "0")
-        -> fix::Actions
+        -> Actions
     {
         return send(
             "D",
@@ -203,7 +204,8 @@ int main()
         expect(tag(precise[0], 58), std::string("Price missing or with more than 2 decimals"));
         auto stop = alice.ask("D", {{11, "x3"}, {55, "ACME"}, {54, "1"}, {38, "1"}, {40, "3"}});
         expect(tag(stop[0], 150), std::string("8"));
-        gateway.control(backdoor::SetStatus{.instrument = 1, .status = TradingStatus::HALTED}, 0);
+        Router router(ex, gateway);
+        router.control(backdoor::SetStatus{.instrument = 1, .status = TradingStatus::HALTED}, 0);
         auto halted = alice.take(alice.order("x4", "1", "1.00", "1"));
         expect(tag(halted[0], 103), std::string("2"));
         expect(tag(halted[0], 58), std::string("market closed or halted"));
@@ -239,8 +241,9 @@ int main()
         expect(tag(ioc[1], 11), std::string("i1"));
         expect(tag(ioc[1], 41), std::string("<missing>"));
         alice.order("d1", "1", "1.00", "5");
-        auto close = alice.take(gateway.control(
-            backdoor::SetStatus{.instrument = 1, .status = TradingStatus::CLOSED}, 1));
+        Router router(ex, gateway);
+        router.control(backdoor::SetStatus{.instrument = 1, .status = TradingStatus::CLOSED}, 1);
+        auto close = alice.take(gateway.take());
         expect(tag(close[0], 150), std::string("C"));
         expect(tag(close[0], 39), std::string("C"));
     }
@@ -251,12 +254,13 @@ int main()
         Gateway gateway(ex, instruments, {});
         FixClient alice{.gateway = &gateway, .comp_id = "ALICE"};
         alice.logon();
-        auto injected = gateway.control(
+        Router router(ex, gateway);
+        router.control(
             backdoor::InjectOrder{
                 .order =
                     {.trader = 9, .instrument = 1, .side = Side::SELL, .price = 100, .qty = 5}},
             0);
-        expect(injected.sends.size(), std::size_t{0});
+        expect(gateway.take().sends.size(), std::size_t{0});
         auto fill = alice.take(alice.order("a1", "1", "1.00", "5"));
         expect(tag(fill[1], 39), std::string("2"));
     }
@@ -336,12 +340,35 @@ int main()
         }};
         auto ex = Exchange{.engine = Engine(scheduled)};
         Gateway gateway(ex, scheduled, {});
+        Router router(ex, gateway);
         FixClient alice{.gateway = &gateway, .comp_id = "ALICE"};
         alice.logon();
         alice.order("a1", "1", "1.00", "1");
-        auto out = alice.take(gateway.on_timer(100));
+        router.advance(100);
+        auto out = alice.take(gateway.take());
         expect(msg_types(out), {"8"});
         expect(tag(out[0], 150), std::string("C"));
+    }
+    // a trade between two gateways reaches both sides through the router
+    {
+        auto ex = exchange();
+        Gateway first(ex, instruments, {});
+        Gateway second(ex, instruments, {.first_trader = 0x9000'0000});
+        Router router(ex, first, second);
+        FixClient alice{.gateway = &first, .comp_id = "ALICE"};
+        FixClient bob{.gateway = &second, .comp_id = "BOB"};
+        alice.logon();
+        bob.logon();
+        alice.order("a1", "2", "1.00", "5");
+        auto actions = bob.order("b1", "1", "1.00", "5");
+        expect(msg_types(bob.take(actions)), {"8", "8"});
+        expect(actions.execs.size(), std::size_t{1});
+        expect(router.route(actions, 0).size(), std::size_t{1});
+        expect(actions.execs.empty(), true);
+        auto fill = alice.take(first.take());
+        expect(msg_types(fill), {"8"});
+        expect(tag(fill[0], 11), std::string("a1"));
+        expect(tag(fill[0], 39), std::string("2"));
     }
     std::println("fix gateway tests passed");
 }

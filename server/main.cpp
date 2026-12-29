@@ -14,9 +14,10 @@
 #include <thread>
 #include <utility>
 
-#include "fix_listener.hpp"
 #include "mirage/exchange.hpp"
 #include "mirage/fix/gateway.hpp"
+#include "mirage/net/tcp_server.hpp"
+#include "mirage/router.hpp"
 #include "mirage/venue.hpp"
 
 using namespace mirage;
@@ -150,20 +151,21 @@ int main(int argc, char** argv)
     Exchange exchange{.engine = Engine(instruments), .feed = Feed(venue->seed)};
     auto fix_settings = venue->fix.value_or(FixSettings{});
     fix::Gateway gateway(exchange, instruments, {.comp_id = fix_settings.comp_id});
-    std::optional<server::FixListener> listener;
+    Router router(exchange, gateway);
+    std::optional<net::TcpServer> fix_server;
     if (venue->fix)
     {
-        auto opened = server::FixListener::open(fix_settings.host, fix_settings.port);
+        auto opened = net::TcpServer::open(fix_settings.host, fix_settings.port);
         if (!opened)
         {
             std::println(stderr, "mirage: {}", opened.error());
             return 1;
         }
-        listener.emplace(std::move(*opened));
+        fix_server.emplace(std::move(*opened));
     }
     std::println("mirage: venue {} with {} instruments", venue->name, venue->instruments.size());
     // catch up on today's schedule before reporting where each instrument stands
-    gateway.on_timer(now_ns());
+    router.advance(now_ns());
     std::map<InstrumentId, std::pair<std::string, TradingStatus>> shown;
     for (const auto& instrument : venue->instruments)
     {
@@ -171,10 +173,10 @@ int main(int argc, char** argv)
         shown[instrument.id] = {instrument.symbol, status};
         std::println("{} {}", instrument.symbol, status_name(status));
     }
-    if (listener)
+    if (fix_server)
     {
         std::println(
-            "fix: listening on {}:{} as {}", fix_settings.host, listener->port(),
+            "fix: listening on {}:{} as {}", fix_settings.host, fix_server->port(),
             fix_settings.comp_id);
     }
     // the port line is how scripts and tests find a port picked by the system
@@ -182,14 +184,41 @@ int main(int argc, char** argv)
 
     std::signal(SIGINT, request_stop);
     std::signal(SIGTERM, request_stop);
+    auto send = [&](Actions actions, Ns now)
+    {
+        // shortcut: market data has no transport yet, so the router's packets are dropped
+        router.route(actions, now);
+        if (fix_server)
+        {
+            fix_server->apply(actions.sends, actions.closes);
+        }
+    };
+    auto serve = [&]
+    {
+        auto polled = fix_server->poll(std::chrono::milliseconds(1));
+        auto now = now_ns();
+        for (auto& received : polled.received)
+        {
+            // the gateway may have closed it over an earlier message in this batch
+            if (fix_server->is_open(received.connection))
+            {
+                send(gateway.on_bytes(received.connection, received.bytes, now), now);
+            }
+        }
+        for (auto id : polled.disconnected)
+        {
+            gateway.on_disconnect(id);
+        }
+    };
     // one thread: timers at least every millisecond, network traffic as soon as it arrives
     while (!g_stop)
     {
-        auto actions = gateway.on_timer(now_ns());
-        if (listener)
+        auto now = now_ns();
+        router.advance(now);
+        send(gateway.on_timer(now), now);
+        if (fix_server)
         {
-            listener->apply(actions);
-            listener->poll(gateway, now_ns(), std::chrono::milliseconds(1));
+            serve();
         }
         else
         {

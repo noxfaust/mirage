@@ -11,31 +11,18 @@
 
 #include "mirage/exchange.hpp"
 #include "mirage/fix/session.hpp"
+#include "mirage/order_entry.hpp"
 
 namespace mirage::fix
 {
-
-using ConnectionId = std::uint64_t;
 
 struct GatewayConfig
 {
     // our SenderCompID; clients must use it as their TargetCompID
     std::string comp_id = "MIRAGE";
-};
-
-struct Send
-{
-    ConnectionId connection = 0;
-    std::string bytes{};
-};
-
-// what the network loop must do: write `sends` first, then close `closes`
-struct Actions
-{
-    std::vector<Send> sends{};
-    std::vector<ConnectionId> closes{};
-    // market data the exchange produced on the way; FIX order entry does not carry it
-    std::vector<Packet> packets{};
+    // high, so they never collide with traders a test injects through the backdoor; gateways
+    // sharing an exchange need ranges that do not overlap
+    TraderId first_trader = 0x8000'0000;
 };
 
 namespace fault
@@ -84,9 +71,11 @@ public:
 
     auto on_bytes(ConnectionId connection, std::string_view bytes, Ns now) -> Actions;
     void on_disconnect(ConnectionId connection);
+    // session timers only; the exchange clock is the router's
     auto on_timer(Ns now) -> Actions;
-    auto control(const backdoor::Command& command, Ns now) -> Actions;
     auto apply(const fault::Fault& fault, Ns now) -> Actions;
+    void deliver(const ExecReport& report, Ns now);
+    auto take() -> Actions;
 
     auto trader_of(std::string_view comp_id) const -> std::optional<TraderId>;
 
@@ -131,17 +120,17 @@ private:
     };
 
     auto client(const std::string& comp_id) -> Client&;
-    void first_message(ConnectionId id, const Frame& frame, Ns now, Actions& actions);
-    void apply_step(Client& client, Step step, Ns now, Actions& actions);
-    void handle(Client& client, const Message& message, Ns now, Actions& actions);
-    void new_order(Client& client, const Message& message, Ns now, Actions& actions);
-    void cancel_or_replace(Client& client, const Message& message, Ns now, Actions& actions);
+    void first_message(ConnectionId id, const Frame& frame, Ns now);
+    void apply_step(Client& client, Step step, Ns now);
+    void handle(Client& client, const Message& message, Ns now);
+    void new_order(Client& client, const Message& message, Ns now);
+    void cancel_or_replace(Client& client, const Message& message, Ns now);
     // refuses a request the gateway cannot even pass to the engine
     void reject(
-        Client& client, const Message& message, std::string_view text, RejectReason reason, Ns now,
-        Actions& actions);
-    void route(Delivery delivery, Ns now, Actions& actions);
-    void send(Client& client, Message message, Ns now, Actions& actions);
+        Client& client, const Message& message, std::string_view text, RejectReason reason, Ns now);
+    void route(Delivery delivery, Ns now);
+    void report_to(Client& client, const ExecReport& report, Ns now);
+    void send(Client& client, Message message, Ns now);
     // also keeps the client's order book of ClOrdIDs up to date
     auto execution_report(Client& client, const ExecReport& report) -> Message;
     auto cancel_reject(const ExecReport& report) -> Message;
@@ -161,8 +150,9 @@ private:
     std::optional<Pending> m_pending{};
     ClientOrderId m_next_token = 1;
     std::uint64_t m_next_exec_id = 1;
-    // high, so they never collide with traders a test injects through the backdoor
-    TraderId m_next_trader = 0x8000'0000;
+    TraderId m_next_trader;
+    // everything waiting for the next call to hand out
+    Actions m_out{};
 };
 
 }  // namespace mirage::fix

@@ -154,7 +154,8 @@ Gateway::Gateway(
     Exchange& exchange, const std::vector<Instrument>& instruments, GatewayConfig config)
     : m_exchange(exchange),
       m_config(std::move(config)),
-      m_instrument_store(instruments)
+      m_instrument_store(instruments),
+      m_next_trader(m_config.first_trader)
 {
     for (const auto& instrument : m_instrument_store)
     {
@@ -165,7 +166,6 @@ Gateway::Gateway(
 
 auto Gateway::on_bytes(ConnectionId id, std::string_view bytes, Ns now) -> Actions
 {
-    Actions actions;
     m_connections[id].buffer += bytes;
     while (true)
     {
@@ -187,13 +187,13 @@ auto Gateway::on_bytes(ConnectionId id, std::string_view bytes, Ns now) -> Actio
         }
         if (!found->second.comp_id)
         {
-            first_message(id, frame, now, actions);
+            first_message(id, frame, now);
             continue;
         }
         auto& client = m_clients.at(*found->second.comp_id);
-        apply_step(client, client.session.receive(frame.message, now), now, actions);
+        apply_step(client, client.session.receive(frame.message, now), now);
     }
-    return actions;
+    return take();
 }
 
 void Gateway::on_disconnect(ConnectionId id)
@@ -214,25 +214,15 @@ void Gateway::on_disconnect(ConnectionId id)
 
 auto Gateway::on_timer(Ns now) -> Actions
 {
-    Actions actions;
-    route(advance(m_exchange, now), now, actions);
     for (auto& [comp_id, client] : m_clients)
     {
-        apply_step(client, client.session.on_timer(now), now, actions);
+        apply_step(client, client.session.on_timer(now), now);
     }
-    return actions;
-}
-
-auto Gateway::control(const backdoor::Command& command, Ns now) -> Actions
-{
-    Actions actions;
-    route(mirage::control(m_exchange, command, now), now, actions);
-    return actions;
+    return take();
 }
 
 auto Gateway::apply(const fault::Fault& fault, Ns now) -> Actions
 {
-    Actions actions;
     std::visit(
         detail::Overloaded{
             [&](const fault::Disconnect& f)
@@ -240,7 +230,7 @@ auto Gateway::apply(const fault::Fault& fault, Ns now) -> Actions
                 auto& c = client(f.comp_id);
                 if (c.connection)
                 {
-                    actions.closes.push_back(*c.connection);
+                    m_out.closes.push_back(*c.connection);
                     m_connections.erase(*c.connection);
                     c.connection.reset();
                     c.session.disconnected();
@@ -257,7 +247,7 @@ auto Gateway::apply(const fault::Fault& fault, Ns now) -> Actions
             [&](const fault::ReleaseAcks& f)
             {
                 auto& c = client(f.comp_id);
-                apply_step(c, c.session.release(now), now, actions);
+                apply_step(c, c.session.release(now), now);
             },
             [&](const fault::RefuseLogons& f)
             {
@@ -265,7 +255,7 @@ auto Gateway::apply(const fault::Fault& fault, Ns now) -> Actions
             },
         },
         fault);
-    return actions;
+    return take();
 }
 
 auto Gateway::trader_of(std::string_view comp_id) const -> std::optional<TraderId>
@@ -289,11 +279,11 @@ auto Gateway::client(const std::string& comp_id) -> Client&
     return it->second;
 }
 
-void Gateway::first_message(ConnectionId id, const Frame& frame, Ns now, Actions& actions)
+void Gateway::first_message(ConnectionId id, const Frame& frame, Ns now)
 {
     auto close = [&]
     {
-        actions.closes.push_back(id);
+        m_out.closes.push_back(id);
         m_connections.erase(id);
     };
     const auto& message = frame.message;
@@ -314,31 +304,31 @@ void Gateway::first_message(ConnectionId id, const Frame& frame, Ns now, Actions
     {
         --c.refuse_logons;
         auto step = c.session.refuse(frame.begin_string, "logon refused", now);
-        actions.sends.push_back({.connection = id, .bytes = std::move(step.bytes)});
+        m_out.sends.push_back({.connection = id, .bytes = std::move(step.bytes)});
         return close();
     }
     auto step = c.session.logon(message, frame.begin_string, now);
     if (step.close)
     {
-        actions.sends.push_back({.connection = id, .bytes = std::move(step.bytes)});
+        m_out.sends.push_back({.connection = id, .bytes = std::move(step.bytes)});
         return close();
     }
     m_connections.at(id).comp_id = std::string(*sender);
     c.connection = id;
-    apply_step(c, std::move(step), now, actions);
+    apply_step(c, std::move(step), now);
 }
 
-void Gateway::apply_step(Client& client, Step step, Ns now, Actions& actions)
+void Gateway::apply_step(Client& client, Step step, Ns now)
 {
     if (!step.bytes.empty() && client.connection)
     {
-        actions.sends.push_back({.connection = *client.connection, .bytes = std::move(step.bytes)});
+        m_out.sends.push_back({.connection = *client.connection, .bytes = std::move(step.bytes)});
     }
     if (step.close)
     {
         if (client.connection)
         {
-            actions.closes.push_back(*client.connection);
+            m_out.closes.push_back(*client.connection);
             m_connections.erase(*client.connection);
             client.connection.reset();
         }
@@ -346,19 +336,19 @@ void Gateway::apply_step(Client& client, Step step, Ns now, Actions& actions)
     }
     for (const auto& message : step.app)
     {
-        handle(client, message, now, actions);
+        handle(client, message, now);
     }
 }
 
-void Gateway::handle(Client& client, const Message& message, Ns now, Actions& actions)
+void Gateway::handle(Client& client, const Message& message, Ns now)
 {
     if (message.type == "D")
     {
-        new_order(client, message, now, actions);
+        new_order(client, message, now);
     }
     else if (message.type == "F" || message.type == "G")
     {
-        cancel_or_replace(client, message, now, actions);
+        cancel_or_replace(client, message, now);
     }
     else
     {
@@ -370,12 +360,12 @@ void Gateway::handle(Client& client, const Message& message, Ns now, Actions& ac
                 {380, "3"},
                 {58, "unsupported message type"},
             }};
-        send(client, std::move(business_reject), now, actions);
+        send(client, std::move(business_reject), now);
     }
     m_pending.reset();
 }
 
-void Gateway::new_order(Client& client, const Message& message, Ns now, Actions& actions)
+void Gateway::new_order(Client& client, const Message& message, Ns now)
 {
     m_pending = Pending{
         .type = "D",
@@ -386,7 +376,7 @@ void Gateway::new_order(Client& client, const Message& message, Ns now, Actions&
     };
     auto fail = [&](std::string_view text, RejectReason reason = RejectReason::NONE)
     {
-        reject(client, message, text, reason, now, actions);
+        reject(client, message, text, reason, now);
     };
 
     auto cl_ord_id = find(message, 11);
@@ -454,10 +444,10 @@ void Gateway::new_order(Client& client, const Message& message, Ns now, Actions&
         // ExecInst 6: participate, don't initiate
         .post_only = find(message, 18).value_or("").find('6') != std::string_view::npos,
     };
-    route(submit(m_exchange, order, now), now, actions);
+    route(submit(m_exchange, order, now), now);
 }
 
-void Gateway::cancel_or_replace(Client& client, const Message& message, Ns now, Actions& actions)
+void Gateway::cancel_or_replace(Client& client, const Message& message, Ns now)
 {
     bool is_replace = message.type == "G";
     m_pending = Pending{
@@ -468,7 +458,7 @@ void Gateway::cancel_or_replace(Client& client, const Message& message, Ns now, 
     };
     auto fail = [&](std::string_view text, RejectReason reason = RejectReason::NONE)
     {
-        reject(client, message, text, reason, now, actions);
+        reject(client, message, text, reason, now);
     };
     auto cl_ord_id = find(message, 11);
     if (!cl_ord_id || cl_ord_id->empty() || !find(message, 41))
@@ -483,7 +473,7 @@ void Gateway::cancel_or_replace(Client& client, const Message& message, Ns now, 
     if (!is_replace)
     {
         CancelOrder cancel{.trader = client.trader, .client_order_id = token, .order_id = order_id};
-        route(submit(m_exchange, cancel, now), now, actions);
+        route(submit(m_exchange, cancel, now), now);
         return;
     }
     auto qty = find_int(message, 38);
@@ -506,12 +496,11 @@ void Gateway::cancel_or_replace(Client& client, const Message& message, Ns now, 
         .price = *price,
         .qty = *qty,
     };
-    route(submit(m_exchange, replace, now), now, actions);
+    route(submit(m_exchange, replace, now), now);
 }
 
 void Gateway::reject(
-    Client& client, const Message& message, std::string_view text, RejectReason reason, Ns now,
-    Actions& actions)
+    Client& client, const Message& message, std::string_view text, RejectReason reason, Ns now)
 {
     bool fix42 = client.session.begin_string() == "FIX.4.2";
     const auto& pending = *m_pending;
@@ -528,7 +517,7 @@ void Gateway::reject(
                 {102, reason == RejectReason::UNKNOWN_ORDER ? "1" : "2"},
                 {58, std::string(text)},
             }};
-        send(client, std::move(cancel_reject), now, actions);
+        send(client, std::move(cancel_reject), now);
         return;
     }
     Message report{.type = "8"};
@@ -555,33 +544,51 @@ void Gateway::reject(
                                  {60, format_time(now)},
                                  {58, std::string(text)},
                              });
-    send(client, std::move(report), now, actions);
+    send(client, std::move(report), now);
 }
 
-void Gateway::route(Delivery delivery, Ns now, Actions& actions)
+void Gateway::route(Delivery delivery, Ns now)
 {
     for (auto& packet : delivery.packets)
     {
-        actions.packets.push_back(std::move(packet));
+        m_out.packets.push_back(std::move(packet));
     }
-    for (const auto& report : delivery.execs)
+    for (auto& report : delivery.execs)
     {
         auto trader = m_traders.find(report.trader);
-        // orders a test injected as some other trader have nobody to tell
         if (trader == m_traders.end())
         {
+            m_out.execs.push_back(std::move(report));
             continue;
         }
-        auto& c = m_clients.at(trader->second);
-        auto message = report.type == ExecType::CANCEL_REJECTED ? cancel_reject(report)
-                                                                : execution_report(c, report);
-        send(c, std::move(message), now, actions);
+        report_to(m_clients.at(trader->second), report, now);
     }
 }
 
-void Gateway::send(Client& client, Message message, Ns now, Actions& actions)
+void Gateway::deliver(const ExecReport& report, Ns now)
 {
-    apply_step(client, client.session.send(std::move(message), now), now, actions);
+    auto trader = m_traders.find(report.trader);
+    if (trader != m_traders.end())
+    {
+        report_to(m_clients.at(trader->second), report, now);
+    }
+}
+
+auto Gateway::take() -> Actions
+{
+    return std::exchange(m_out, {});
+}
+
+void Gateway::report_to(Client& client, const ExecReport& report, Ns now)
+{
+    auto message = report.type == ExecType::CANCEL_REJECTED ? cancel_reject(report)
+                                                            : execution_report(client, report);
+    send(client, std::move(message), now);
+}
+
+void Gateway::send(Client& client, Message message, Ns now)
+{
+    apply_step(client, client.session.send(std::move(message), now), now);
 }
 
 auto Gateway::execution_report(Client& client, const ExecReport& report) -> Message

@@ -75,6 +75,11 @@ flowchart LR
   for binary; the binary one handles both SBE and fixed structs.
 - **Mapping**: turns named fields into engine requests and engine results back into venue messages, using
   `mapping.toml`.
+- **Router**: owns the exchange's clock and backdoor, and passes reports between order entry gateways so a
+  trade between two protocols reaches both sides. Gateways meet the `order_entry` concept and are template
+  parameters of the router, so there is no runtime dispatch.
+- **Transport** (`mirage::net`): `TcpServer` for order entry and `UdpSender` for feeds. Both
+  only move bytes; the server program wires them to gateways.
 - **Engine**: keeps the order books and matches orders, using the rules in `venue.toml`. It knows nothing
   about protocols.
 - **Feed**: numbers book changes and sends them out. It can lose, repeat, shuffle or hold them on purpose.

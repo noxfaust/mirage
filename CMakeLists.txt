@@ -26,14 +26,14 @@ if(PROJECT_IS_TOP_LEVEL)
     endif()
 
     include(cmake/OuchCPM.cmake)
-    add_executable(mirage_server server/main.cpp server/fix_listener.cpp)
+    add_executable(mirage_server server/main.cpp)
     set_target_properties(mirage_server PROPERTIES OUTPUT_NAME mirage)
     target_link_libraries(mirage_server PRIVATE mirage::mirage ouch::ouch)
     target_compile_options(mirage_server PRIVATE -Wall -Wextra -Wpedantic)
 
     enable_testing()
     foreach(
-        name IN ITEMS engine rules feed exchange venue fix_message fix_session fix_gateway)
+        name IN ITEMS engine rules feed exchange venue net fix_message fix_session fix_gateway)
         add_executable(${name}_test tests/${name}_test.cpp)
         target_link_libraries(${name}_test PRIVATE mirage::mirage)
         target_compile_options(${name}_test PRIVATE -Wall -Wextra -Wpedantic)
