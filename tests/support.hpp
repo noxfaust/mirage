@@ -46,6 +46,9 @@ inline auto show(const T& value) -> std::string
     }
 }
 
+// printed with any failure, e.g. the seed and step of a randomised test
+inline std::string failure_context;
+
 template <typename T>
 inline void expect(
     const T& got, const T& want, std::source_location where = std::source_location::current())
@@ -53,6 +56,10 @@ inline void expect(
     if (got != want)
     {
         std::println(stderr, "line {}: want {} got {}", where.line(), show(want), show(got));
+        if (!failure_context.empty())
+        {
+            std::println(stderr, "while {}", failure_context);
+        }
         assert(false);
     }
 }

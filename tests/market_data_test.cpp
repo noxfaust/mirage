@@ -399,6 +399,7 @@ void clean_feed(std::uint64_t seed, int steps)
     Run run(seed);
     for (int i = 0; i < steps; ++i)
     {
+        failure_context = std::format("clean feed, seed {}, step {}", seed, i);
         auto delivery = run.step(false);
         check_trades(delivery);
         for (const auto& packet : delivery.packets)
@@ -422,6 +423,7 @@ void damaged_feed(std::uint64_t seed, int steps)
     int in_sync = 0;
     for (int i = 0; i < steps; ++i)
     {
+        failure_context = std::format("damaged feed, seed {}, step {}", seed, i);
         for (const auto& packet : run.step(true).packets)
         {
             if (packet.seq <= applied)
@@ -452,6 +454,7 @@ void damaged_feed(std::uint64_t seed, int steps)
         }
     }
     // without these the test could pass by never checking anything
+    failure_context = std::format("damaged feed, seed {}", seed);
     expect(recoveries > 0, true);
     expect(in_sync > steps / 4, true);
 }
