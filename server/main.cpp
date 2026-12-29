@@ -6,7 +6,6 @@
 #include <fstream>
 #include <map>
 #include <optional>
-#include <ouch/ouch.hpp>
 #include <print>
 #include <sstream>
 #include <stdexcept>
@@ -44,15 +43,30 @@ auto read_file(const std::filesystem::path& path) -> std::expected<std::string, 
     return text.str();
 }
 
-auto offset_of(std::string_view text, std::size_t line, std::size_t column) -> std::size_t
+auto line_at(std::string_view text, std::size_t line) -> std::string_view
 {
-    std::size_t offset = 0;
-    for (std::size_t i = 1; i < line && offset < text.size(); ++i)
+    for (std::size_t i = 1; i < line && !text.empty(); ++i)
     {
-        offset = text.find('\n', offset);
-        offset = offset == std::string_view::npos ? text.size() : offset + 1;
+        auto end = text.find('\n');
+        text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
     }
-    return std::min(offset + (column > 0 ? column - 1 : 0), text.size());
+    return text.substr(0, text.find('\n'));
+}
+
+// compiler style: where, what, then the line itself with a caret under the column
+void report(const ConfigError& error, std::string_view text, const std::string& name)
+{
+    if (error.line == 0)
+    {
+        std::println(stderr, "{}: error: {}", name, error.message);
+        return;
+    }
+    std::println(stderr, "{}:{}:{}: error: {}", name, error.line, error.column, error.message);
+    auto number = std::to_string(error.line);
+    std::println(stderr, " {} | {}", number, line_at(text, error.line));
+    std::println(
+        stderr, " {} | {}^", std::string(number.size(), ' '),
+        std::string(error.column > 0 ? error.column - 1 : 0, ' '));
 }
 
 auto now_ns() -> Ns
@@ -108,13 +122,7 @@ auto load(const std::filesystem::path& path) -> std::expected<Venue, int>
     auto venue = parse_venue(*text, path.string());
     if (!venue)
     {
-        const auto& error = venue.error();
-        ouch::Diagnostic diagnostic{.message = error.message};
-        if (error.line > 0)
-        {
-            diagnostic.labels = {{.offset = offset_of(*text, error.line, error.column)}};
-        }
-        ouch::report(diagnostic, {.name = path.string(), .text = *text});
+        report(venue.error(), *text, path.string());
         return std::unexpected(1);
     }
     return std::move(*venue);

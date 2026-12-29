@@ -25,10 +25,9 @@ if(PROJECT_IS_TOP_LEVEL)
             ${CMAKE_SOURCE_DIR}/build/compile_commands.json SYMBOLIC)
     endif()
 
-    include(cmake/OuchCPM.cmake)
     add_executable(mirage_server server/main.cpp)
     set_target_properties(mirage_server PROPERTIES OUTPUT_NAME mirage)
-    target_link_libraries(mirage_server PRIVATE mirage::mirage ouch::ouch)
+    target_link_libraries(mirage_server PRIVATE mirage::mirage)
     target_compile_options(mirage_server PRIVATE -Wall -Wextra -Wpedantic)
 
     enable_testing()
