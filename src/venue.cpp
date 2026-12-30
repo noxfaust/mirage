@@ -9,18 +9,15 @@
 #include <toml++/toml.hpp>
 #include <utility>
 
+#include "config_reader.hpp"
+
 namespace mirage
 {
 
 namespace
 {
 
-template <typename E>
-struct Name
-{
-    std::string_view text;
-    E value;
-};
+using namespace detail;
 
 constexpr Name<TradingStatus> status_names[] = {
     {"closed", TradingStatus::CLOSED},
@@ -50,117 +47,7 @@ constexpr std::string_view shared_keys[] = {
 
 constexpr Ns ns_per_second = 1'000'000'000;
 
-// keeps the first error only: later ones are usually knock-on effects of it
-struct Reader
-{
-    std::optional<ConfigError> error{};
-
-    void fail(const toml::node& node, std::string message)
-    {
-        if (error)
-        {
-            return;
-        }
-        error = ConfigError{
-            .message = std::move(message),
-            .line = node.source().begin.line,
-            .column = node.source().begin.column,
-        };
-    }
-};
-
-template <typename T>
-constexpr auto type_name() -> std::string_view
-{
-    if constexpr (std::is_same_v<T, std::string>)
-    {
-        return "a string";
-    }
-    else if constexpr (std::is_same_v<T, bool>)
-    {
-        return "true or false";
-    }
-    else if constexpr (std::is_same_v<T, toml::time>)
-    {
-        return "a time of day like 09:00:00";
-    }
-    else
-    {
-        return "an integer";
-    }
-}
-
-template <typename T>
-auto read(Reader& reader, const toml::node& node, std::string_view key) -> std::optional<T>
-{
-    auto value = node.value_exact<T>();
-    if (!value)
-    {
-        reader.fail(node, std::format("{} must be {}", key, type_name<T>()));
-    }
-    return value;
-}
-
-template <typename E, std::size_t N>
-auto read_enum(
-    Reader& reader, const toml::node& node, std::string_view key, const Name<E> (&names)[N])
-    -> std::optional<E>
-{
-    auto text = read<std::string>(reader, node, key);
-    if (!text)
-    {
-        return std::nullopt;
-    }
-    for (const auto& name : names)
-    {
-        if (name.text == *text)
-        {
-            return name.value;
-        }
-    }
-    std::string choices;
-    for (const auto& name : names)
-    {
-        choices += std::format("{}\"{}\"", choices.empty() ? "" : ", ", name.text);
-    }
-    reader.fail(node, std::format("unknown {} \"{}\"; use one of {}", key, *text, choices));
-    return std::nullopt;
-}
-
-auto read_table(Reader& reader, const toml::node& node, std::string_view key) -> const toml::table*
-{
-    auto table = node.as_table();
-    if (!table)
-    {
-        reader.fail(node, std::format("{} must be a table", key));
-    }
-    return table;
-}
-
-auto read_array(Reader& reader, const toml::node& node, std::string_view key) -> const toml::array*
-{
-    auto array = node.as_array();
-    if (!array)
-    {
-        reader.fail(node, std::format("{} must be an array", key));
-    }
-    return array;
-}
-
-void check_keys(
-    Reader& reader, const toml::table& table, std::initializer_list<std::string_view> allowed,
-    std::string_view where)
-{
-    for (const auto& [key, node] : table)
-    {
-        if (std::ranges::find(allowed, key.str()) == allowed.end())
-        {
-            reader.fail(node, std::format("unknown key \"{}\" in {}", key.str(), where));
-        }
-    }
-}
-
-void check_shared_keys(Reader& reader, const toml::table& table, bool allow_identity)
+void check_shared_keys(ConfigReader& reader, const toml::table& table, bool allow_identity)
 {
     for (const auto& [key, node] : table)
     {
@@ -174,7 +61,7 @@ void check_shared_keys(Reader& reader, const toml::table& table, bool allow_iden
     }
 }
 
-auto read_limit(Reader& reader, const toml::node& node, std::string_view key) -> PriceLimit
+auto read_limit(ConfigReader& reader, const toml::node& node, std::string_view key) -> PriceLimit
 {
     PriceLimit limit;
     auto table = read_table(reader, node, key);
@@ -207,7 +94,7 @@ auto read_limit(Reader& reader, const toml::node& node, std::string_view key) ->
     return limit;
 }
 
-auto read_tick_table(Reader& reader, const toml::node& node) -> std::vector<TickBand>
+auto read_tick_table(ConfigReader& reader, const toml::node& node) -> std::vector<TickBand>
 {
     std::vector<TickBand> bands;
     auto array = read_array(reader, node, "tick_table");
@@ -249,7 +136,7 @@ auto read_tick_table(Reader& reader, const toml::node& node) -> std::vector<Tick
     return bands;
 }
 
-auto read_schedule(Reader& reader, const toml::node& node) -> std::vector<PhaseChange>
+auto read_schedule(ConfigReader& reader, const toml::node& node) -> std::vector<PhaseChange>
 {
     std::vector<PhaseChange> schedule;
     auto array = read_array(reader, node, "schedule");
@@ -284,7 +171,7 @@ auto read_schedule(Reader& reader, const toml::node& node) -> std::vector<PhaseC
     return schedule;
 }
 
-auto read_instrument(Reader& reader, const toml::table& own, const toml::table* defaults)
+auto read_instrument(ConfigReader& reader, const toml::table& own, const toml::table* defaults)
     -> Instrument
 {
     check_shared_keys(reader, own, true);
@@ -385,19 +272,13 @@ auto read_instrument(Reader& reader, const toml::table& own, const toml::table* 
 auto parse_venue(std::string_view text, std::string_view source_name)
     -> std::expected<Venue, ConfigError>
 {
-    auto parsed = toml::parse(text, source_name);
+    auto parsed = detail::parse_toml(text, source_name);
     if (!parsed)
     {
-        const auto& error = parsed.error();
-        return std::unexpected(
-            ConfigError{
-                .message = std::string(error.description()),
-                .line = error.source().begin.line,
-                .column = error.source().begin.column,
-            });
+        return std::unexpected(std::move(parsed.error()));
     }
-    const toml::table& root = parsed.table();
-    Reader reader;
+    const toml::table& root = *parsed;
+    ConfigReader reader;
     Venue venue;
     check_keys(reader, root, {"venue", "defaults", "instrument", "fix"}, "the file");
 

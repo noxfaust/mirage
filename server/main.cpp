@@ -15,6 +15,7 @@
 
 #include "mirage/exchange.hpp"
 #include "mirage/fix/gateway.hpp"
+#include "mirage/mapping.hpp"
 #include "mirage/net/tcp_server.hpp"
 #include "mirage/router.hpp"
 #include "mirage/venue.hpp"
@@ -111,7 +112,9 @@ auto status_name(TradingStatus status) -> std::string_view
     return "?";
 }
 
-auto load(const std::filesystem::path& path) -> std::expected<Venue, int>
+// `parse` is parse_venue or parse_mapping
+template <typename Config, typename Parse>
+auto load(const std::filesystem::path& path, Parse parse) -> std::expected<Config, int>
 {
     auto text = read_file(path);
     if (!text)
@@ -119,13 +122,13 @@ auto load(const std::filesystem::path& path) -> std::expected<Venue, int>
         std::println(stderr, "mirage: {}", text.error());
         return std::unexpected(1);
     }
-    auto venue = parse_venue(*text, path.string());
-    if (!venue)
+    auto config = parse(*text, path.string());
+    if (!config)
     {
-        report(venue.error(), *text, path.string());
+        report(config.error(), *text, path.string());
         return std::unexpected(1);
     }
-    return std::move(*venue);
+    return std::move(*config);
 }
 
 }  // namespace
@@ -143,10 +146,22 @@ int main(int argc, char** argv)
     {
         path /= "venue.toml";
     }
-    auto venue = load(path);
+    auto venue = load<Venue>(path, parse_venue);
     if (!venue)
     {
         return venue.error();
+    }
+    // mapping.toml is optional: without it every protocol uses its standard codes
+    Mapping mapping;
+    if (auto mapping_path = path.parent_path() / "mapping.toml";
+        std::filesystem::exists(mapping_path, ec))
+    {
+        auto loaded = load<Mapping>(mapping_path, parse_mapping);
+        if (!loaded)
+        {
+            return loaded.error();
+        }
+        mapping = std::move(*loaded);
     }
     auto midnight = midnight_in(venue->timezone);
     if (!midnight)
@@ -158,7 +173,9 @@ int main(int argc, char** argv)
     auto instruments = instruments_for_day(*venue, *midnight);
     Exchange exchange{.engine = Engine(instruments), .feed = Feed(venue->seed)};
     auto fix_settings = venue->fix.value_or(FixSettings{});
-    fix::Gateway gateway(exchange, instruments, {.comp_id = fix_settings.comp_id});
+    fix::Gateway gateway(
+        exchange, instruments,
+        {.comp_id = fix_settings.comp_id, .codes = merged(fix::standard_codes(), mapping.fix)});
     Router router(exchange, gateway);
     std::optional<net::TcpServer> fix_server;
     if (venue->fix)

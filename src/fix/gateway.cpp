@@ -16,11 +16,6 @@ auto supported(std::string_view begin_string) -> bool
     return begin_string == "FIX.4.2" || begin_string == "FIX.4.4" || begin_string == "FIXT.1.1";
 }
 
-auto side_code(Side side) -> std::string
-{
-    return side == Side::BUY ? "1" : "2";
-}
-
 auto reject_text(RejectReason reason) -> std::string_view
 {
     switch (reason)
@@ -149,6 +144,16 @@ auto avg_px(Price notional, Qty cum, int decimals) -> std::string
 }
 
 }  // namespace
+
+auto standard_codes() -> Codes
+{
+    return {
+        .side = {.codes = {{"1", Side::BUY}, {"2", Side::SELL}}},
+        .order_type = {.codes = {{"1", OrderType::MARKET}, {"2", OrderType::LIMIT}}},
+        .time_in_force =
+            {.codes = {{"0", TimeInForce::DAY}, {"3", TimeInForce::IOC}, {"4", TimeInForce::FOK}}},
+    };
+}
 
 Gateway::Gateway(
     Exchange& exchange, const std::vector<Instrument>& instruments, GatewayConfig config)
@@ -394,27 +399,30 @@ void Gateway::new_order(Client& client, const Message& message, Ns now)
         return fail("unknown symbol", RejectReason::UNKNOWN_INSTRUMENT);
     }
     const auto& instrument = *symbol->second;
-    auto side = find(message, 54);
-    if (side != "1" && side != "2")
+    const auto& codes = m_config.codes;
+    auto side = codes.side.to_engine(find(message, 54).value_or(""));
+    if (!side)
     {
-        return fail("Side must be 1 (buy) or 2 (sell)");
+        return fail("unknown Side");
     }
     auto qty = find_int(message, 38);
     if (!qty)
     {
         return fail("OrderQty missing");
     }
-    auto ord_type = find(message, 40);
-    if (ord_type != "1" && ord_type != "2")
+    auto type = codes.order_type.to_engine(find(message, 40).value_or(""));
+    if (!type)
     {
-        return fail("OrdType must be 1 (market) or 2 (limit)");
+        return fail("unknown OrdType");
     }
-    auto tif_code = find(message, 59).value_or("0");
-    if (tif_code != "0" && tif_code != "3" && tif_code != "4")
+    // a missing TimeInForce means day, whatever code the venue uses for it
+    auto tif = find(message, 59) ? codes.time_in_force.to_engine(*find(message, 59))
+                                 : std::optional(TimeInForce::DAY);
+    if (!tif)
     {
-        return fail("TimeInForce must be 0 (day), 3 (IOC) or 4 (FOK)");
+        return fail("unknown TimeInForce");
     }
-    bool is_limit = ord_type == "2";
+    bool is_limit = type == OrderType::LIMIT;
     Price price = 0;
     if (is_limit)
     {
@@ -434,11 +442,9 @@ void Gateway::new_order(Client& client, const Message& message, Ns now)
         .trader = client.trader,
         .client_order_id = token,
         .instrument = instrument.id,
-        .side = side == "1" ? Side::BUY : Side::SELL,
-        .type = is_limit ? OrderType::LIMIT : OrderType::MARKET,
-        .tif = tif_code == "3"   ? TimeInForce::IOC
-               : tif_code == "4" ? TimeInForce::FOK
-                                 : TimeInForce::DAY,
+        .side = *side,
+        .type = *type,
+        .tif = *tif,
         .price = price,
         .qty = *qty,
         // ExecInst 6: participate, don't initiate
@@ -662,7 +668,7 @@ auto Gateway::execution_report(Client& client, const ExecReport& report) -> Mess
         f.push_back({103, ord_rej_reason(report.reject_reason, fix42)});
     }
     f.push_back({55, order.symbol});
-    f.push_back({54, side_code(report.side)});
+    f.push_back({54, std::string(m_config.codes.side.to_venue(report.side).value_or(""))});
     auto qty =
         report.type == ExecType::REJECTED && m_pending ? m_pending->qty : std::to_string(order.qty);
     f.push_back({38, qty});

@@ -1,0 +1,7 @@
+# How this venue's codes map to engine values, per protocol. Leave a table out and the protocol's
+# standard codes stay. When a value has several codes, the first one is what clients get back.
+
+[fix.side]
+buy = "1"
+# FIX's sell short (5) and sell short exempt (6); the engine treats them as plain sells
+sell = ["2", "5", "6"]

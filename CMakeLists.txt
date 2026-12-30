@@ -38,7 +38,7 @@ if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
     foreach(
         name IN ITEMS engine rules feed exchange market_data venue net fix_message fix_session
-        fix_gateway itch_message ouch_message)
+        fix_gateway itch_message ouch_message mapping)
         add_executable(${name}_test tests/${name}_test.cpp)
         target_link_libraries(${name}_test PRIVATE mirage::mirage)
         target_compile_options(${name}_test PRIVATE -Wall -Wextra -Wpedantic)

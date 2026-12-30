@@ -370,5 +370,21 @@ int main()
         expect(tag(fill[0], 11), std::string("a1"));
         expect(tag(fill[0], 39), std::string("2"));
     }
+    // a venue's own codes: sell short comes in as 5, trades as a sell and goes back as 2
+    {
+        auto ex = exchange();
+        auto codes = fix::standard_codes();
+        codes.side.codes.push_back({"5", Side::SELL});
+        Gateway gateway(ex, instruments, {.codes = codes});
+        FixClient alice{.gateway = &gateway, .comp_id = "ALICE"};
+        alice.logon();
+        auto out = alice.take(alice.order("a1", "5", "125.00", "10"));
+        expect(tag(out[0], 150), std::string("0"));
+        expect(tag(out[0], 54), std::string("2"));
+        expect(ex.engine.best(1, Side::SELL), std::optional<Price>(12500));
+        auto bad = alice.take(alice.order("a2", "7", "125.00", "10"));
+        expect(tag(bad[0], 150), std::string("8"));
+        expect(tag(bad[0], 58), std::string("unknown Side"));
+    }
     std::println("fix gateway tests passed");
 }

@@ -11,10 +11,14 @@
 
 #include "mirage/exchange.hpp"
 #include "mirage/fix/session.hpp"
+#include "mirage/mapping.hpp"
 #include "mirage/order_entry.hpp"
 
 namespace mirage::fix
 {
+
+// Side, OrdType and TimeInForce as the FIX spec defines them
+auto standard_codes() -> Codes;
 
 struct GatewayConfig
 {
@@ -23,6 +27,7 @@ struct GatewayConfig
     // high, so they never collide with traders a test injects through the backdoor; gateways
     // sharing an exchange need ranges that do not overlap
     TraderId first_trader = 0x8000'0000;
+    Codes codes = standard_codes();
 };
 
 namespace fault
