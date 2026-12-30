@@ -4,8 +4,8 @@ mirage is a fake exchange for testing trading strategies. Strategies connect to 
 real one, so the code we test is the code that goes live. Tests use a backdoor to make it act like the real
 world: halts, rejects, lost packets, dropped connections.
 
-It's not tied to one exchange. Euronext and NSE come first, but adding another should mostly mean writing
-files, not code.
+It's not tied to any exchange. Adding one should mostly mean writing files, not code. Real venues like
+Euronext and NSE are only test cases: if a pack for one needs engine changes, the design is wrong.
 
 ## Goals
 
@@ -36,21 +36,27 @@ files, not code.
 |---|---|---|
 | Market rules | tick tables, lot size, price limits, order types, self-trade rules, FIFO or pro-rata, trading phases, auctions, schedule | `venue.toml` |
 | Message layout | fields, order, types, byte order | SBE XML compiled to C++ by sbepp at build time; fixed layouts (ITCH, OUCH, NNF) as C++ structs |
-| Field mapping | venue `Price` with 4 decimals to engine `price`, venue order type `2` to `LIMIT` | `mapping.toml` |
+| Field mapping | venue side `5` (sell short) to engine `SELL`, venue order type `2` to `LIMIT` | `mapping.toml` |
 | Session rules | login, heartbeats, sequence numbers, recovering missed messages | C++, one module per protocol family |
 
 ## Venue packs
 
 ```
 venues/
-  euronext/
+  example/
     venue.toml        rules, phases, tick tables, instruments, ports
-    oe-fix.xml        FIX 5.0SP2 dictionary
-    mdg-sbe.xml       Optiq market data schema, as Euronext publishes it
-    mapping.toml      venue fields <-> engine fields
-  nse/
-    venue.toml
-    mapping.toml
+    mapping.toml      venue codes <-> engine values, per protocol (optional)
+  euronext/
+    mdg-sbe.xml       a real SBE schema, as Euronext publishes it
+```
+
+A pack with an SBE feed adds the venue's schema XML. `mapping.toml` only lists what differs from the
+protocol's standard codes:
+
+```toml
+[fix.side]
+buy = "1"
+sell = ["2", "5", "6"]   # sell short codes trade as plain sells; 2 is what goes back
 ```
 
 ## Architecture
@@ -73,8 +79,9 @@ flowchart LR
   SBE codecs from the venue's XML during the build (`sbeppc_compile_schema` in CMake), so a new schema release
   is a file swap. Fixed layouts (ITCH, OUCH, NNF) are plain structs that list their fields once, and one
   generic codec writes them big-endian. A generator would be more code than they are.
-- **Mapping** turns named fields into engine requests, and engine results back into venue messages, using
-  `mapping.toml`.
+- **Mapping** turns venue codes into engine values and back, using `mapping.toml`. Each protocol has its
+  standard codes, and a venue only overrides the tables it changes. For now it covers side, order type and
+  time in force for FIX. Next it'll cover the binary protocols, reject reasons and where fields live.
 - **Router** owns the exchange's clock and backdoor. It passes reports between order entry gateways, so a
   trade between two protocols reaches both sides. Gateways meet the `order_entry` concept and are template
   parameters of the router, so there's no runtime dispatch.
@@ -89,8 +96,9 @@ flowchart LR
 
 ## Checking it's really generic
 
-Besides Euronext and NSE, we'll build a third venue pack from fully public specs: NASDAQ OUCH for orders and
-ITCH for market data. If that needs no engine or codec changes, the design holds.
+We test with packs built from public specs (FIX, OUCH and ITCH, Euronext's SBE schema). If a new pack needs
+engine or codec changes, the design is wrong. A missing session protocol family is the one fair reason to
+write C++.
 
 ## Milestones
 
@@ -105,15 +113,17 @@ ITCH for market data. If that needs no engine or codec changes, the design holds
    codecs so strategies could connect sooner.
 5. **Binary codecs** (done): sbepp for SBE (Euronext Optiq schema compiled and tested), ITCH 5.0 and OUCH 4.2
    as plain structs.
-6. **Euronext pack**: FIX order entry, SBE market data.
-7. **NSE pack**: NNF order entry, TBT market data.
-8. **Later**: backdoor over the network with scenario scripts, latency model, replay of recorded market data,
-   pro-rata, stops, icebergs.
+6. **Mapping layer** (started): `mapping.toml` maps venue codes to engine values for each protocol. FIX
+   side, order type and time in force are done.
+7. **Binary sessions**: SoupBinTCP for order entry and MoldUDP64 for feeds, so the ITCH and OUCH codecs run
+   over the network.
+8. **Pluggable feed output**: the venue pack picks the feed's codec and framing, so the same book changes can
+   go out as ITCH, SBE or anything else.
+9. **Network backdoor**: scenario scripts, so tests in any language can drive halts, gaps and drops.
+10. **Later**: latency model, replay of recorded market data, pro-rata, stops, icebergs.
 
 ## Open questions
 
-- Which venue first, Euronext or NSE?
-- We need the venue specs (Euronext Optiq OEG/MDG, NSE NNF/TBT) for milestones 6 and 7.
 - The strategy's QuickFIX settings and logs would show the exact FIX version and fields.
 
 ## Left to the builder
