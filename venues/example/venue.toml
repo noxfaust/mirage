@@ -12,6 +12,12 @@ comp_id = "MIRAGE"
 host = "127.0.0.1"
 port = 9878
 
+# and here with OUCH 4.2 over SoupBinTCP; any username logs in
+[ouch]
+session = "1"
+host = "127.0.0.1"
+port = 9879
+
 # every instrument gets these unless it sets its own
 [defaults]
 # 12500 means 125.00 on the wire

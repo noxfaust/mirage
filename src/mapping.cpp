@@ -1,6 +1,7 @@
 #include "mirage/mapping.hpp"
 
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <utility>
 
@@ -89,11 +90,11 @@ auto read_codes(
     return table;
 }
 
-auto read_protocol_codes(ConfigReader& reader, const toml::table& table, std::string_view protocol)
-    -> Codes
+auto read_protocol_codes(
+    ConfigReader& reader, const toml::table& table, std::string_view protocol,
+    std::initializer_list<std::string_view> tables) -> Codes
 {
-    check_keys(
-        reader, table, {"side", "order_type", "time_in_force"}, std::format("[{}]", protocol));
+    check_keys(reader, table, tables, std::format("[{}]", protocol));
     Codes codes;
     if (auto node = table.get("side"))
     {
@@ -147,12 +148,20 @@ auto parse_mapping(std::string_view text, std::string_view source_name)
     }
     ConfigReader reader;
     Mapping mapping;
-    check_keys(reader, *parsed, {"fix"}, "the file");
+    check_keys(reader, *parsed, {"fix", "ouch"}, "the file");
     if (auto node = parsed->get("fix"))
     {
         if (auto table = read_table(reader, *node, "fix"))
         {
-            mapping.fix = read_protocol_codes(reader, *table, "fix");
+            mapping.fix =
+                read_protocol_codes(reader, *table, "fix", {"side", "order_type", "time_in_force"});
+        }
+    }
+    if (auto node = parsed->get("ouch"))
+    {
+        if (auto table = read_table(reader, *node, "ouch"))
+        {
+            mapping.ouch = read_protocol_codes(reader, *table, "ouch", {"side", "time_in_force"});
         }
     }
     if (reader.error)

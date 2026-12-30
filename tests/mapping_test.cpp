@@ -4,6 +4,7 @@
 #include <sstream>
 
 #include "mirage/fix/gateway.hpp"
+#include "mirage/ouch/gateway.hpp"
 #include "support.hpp"
 
 using namespace mirage;
@@ -58,12 +59,24 @@ int main()
         expect(codes.time_in_force.to_engine("3"), std::optional<TimeInForce>());
     }
 
+    // OUCH time in force is a number of seconds, mapped as its decimal text
+    {
+        auto mapping = parse_mapping("[ouch.time_in_force]\nday = \"99998\"\n", "mapping.toml");
+        auto codes = merged(ouch::standard_codes(), mapping->ouch);
+        expect(codes.time_in_force.to_engine("99998"), std::optional(TimeInForce::DAY));
+        expect(codes.time_in_force.to_engine("0"), std::optional<TimeInForce>());
+        expect(codes.side.to_engine("T"), std::optional(Side::SELL));
+    }
+
     // mistakes are reported at their line
     {
         expect(mapping_error(""), std::string("ok"));
         expect(
-            mapping_error("[ouch.side]\nbuy = \"B\"\n"),
-            std::string("1: unknown key \"ouch\" in the file"));
+            mapping_error("[itch.side]\nbuy = \"B\"\n"),
+            std::string("1: unknown key \"itch\" in the file"));
+        expect(
+            mapping_error("[ouch.order_type]\nlimit = \"L\"\n"),
+            std::string("1: unknown key \"order_type\" in [ouch]"));
         expect(
             mapping_error("[fix.side]\nbuy = \"1\"\nshort = \"5\"\n"),
             std::string("3: unknown key \"short\" in [fix.side]; use one of \"buy\", \"sell\""));

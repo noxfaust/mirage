@@ -50,6 +50,9 @@ int main()
         expect(venue->fix.has_value(), true);
         expect(venue->fix->port, 9878);
         expect(venue->fix->comp_id, std::string("MIRAGE"));
+        expect(venue->ouch.has_value(), true);
+        expect(venue->ouch->port, 9879);
+        expect(venue->ouch->session, std::string("1"));
         expect(venue->instruments.size(), std::size_t{2});
         const auto& acme = venue->instruments[0];
         const auto& globex = venue->instruments[1];
@@ -88,6 +91,13 @@ int main()
     }
 
     constexpr std::string_view head = "[venue]\nname = \"x\"\n";
+
+    // a SoupBinTCP session id has room for 10 characters
+    expect(
+        config_error(
+            std::string(head) +
+            "[ouch]\nsession = \"ELEVENCHARS\"\n[[instrument]]\nid = 1\nsymbol = \"A\"\n"),
+        std::string("4: session must be 1 to 10 characters"));
 
     // typos are errors, not silently ignored, and point at the right line
     expect(

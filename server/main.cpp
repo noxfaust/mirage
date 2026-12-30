@@ -17,6 +17,7 @@
 #include "mirage/fix/gateway.hpp"
 #include "mirage/mapping.hpp"
 #include "mirage/net/tcp_server.hpp"
+#include "mirage/ouch/gateway.hpp"
 #include "mirage/router.hpp"
 #include "mirage/venue.hpp"
 
@@ -173,20 +174,38 @@ int main(int argc, char** argv)
     auto instruments = instruments_for_day(*venue, *midnight);
     Exchange exchange{.engine = Engine(instruments), .feed = Feed(venue->seed)};
     auto fix_settings = venue->fix.value_or(FixSettings{});
-    fix::Gateway gateway(
+    fix::Gateway fix_gateway(
         exchange, instruments,
         {.comp_id = fix_settings.comp_id, .codes = merged(fix::standard_codes(), mapping.fix)});
-    Router router(exchange, gateway);
-    std::optional<net::TcpServer> fix_server;
-    if (venue->fix)
+    auto ouch_settings = venue->ouch.value_or(OuchSettings{});
+    ouch::Gateway ouch_gateway(
+        exchange, instruments,
+        {
+            .session = ouch_settings.session,
+            .midnight = *midnight,
+            .codes = merged(ouch::standard_codes(), mapping.ouch),
+        });
+    Router router(exchange, fix_gateway, ouch_gateway);
+    auto listen = [](bool wanted, const std::string& host,
+                     int port) -> std::expected<std::optional<net::TcpServer>, int>
     {
-        auto opened = net::TcpServer::open(fix_settings.host, fix_settings.port);
+        if (!wanted)
+        {
+            return std::nullopt;
+        }
+        auto opened = net::TcpServer::open(host, port);
         if (!opened)
         {
             std::println(stderr, "mirage: {}", opened.error());
-            return 1;
+            return std::unexpected(1);
         }
-        fix_server.emplace(std::move(*opened));
+        return std::move(*opened);
+    };
+    auto fix_server = listen(venue->fix.has_value(), fix_settings.host, fix_settings.port);
+    auto ouch_server = listen(venue->ouch.has_value(), ouch_settings.host, ouch_settings.port);
+    if (!fix_server || !ouch_server)
+    {
+        return 1;
     }
     std::println("mirage: venue {} with {} instruments", venue->name, venue->instruments.size());
     // catch up on today's schedule before reporting where each instrument stands
@@ -198,36 +217,43 @@ int main(int argc, char** argv)
         shown[instrument.id] = {instrument.symbol, status};
         std::println("{} {}", instrument.symbol, status_name(status));
     }
-    if (fix_server)
+    if (*fix_server)
     {
         std::println(
-            "fix: listening on {}:{} as {}", fix_settings.host, fix_server->port(),
+            "fix: listening on {}:{} as {}", fix_settings.host, (*fix_server)->port(),
             fix_settings.comp_id);
+    }
+    if (*ouch_server)
+    {
+        std::println(
+            "ouch: listening on {}:{} as session {}", ouch_settings.host, (*ouch_server)->port(),
+            ouch_settings.session);
     }
     // the port line is how scripts and tests find a port picked by the system
     std::fflush(stdout);
 
     std::signal(SIGINT, request_stop);
     std::signal(SIGTERM, request_stop);
-    auto send = [&](Actions actions, Ns now)
+    auto send = [&](std::optional<net::TcpServer>& server, Actions actions, Ns now)
     {
         // shortcut: market data has no transport yet, so the router's packets are dropped
         router.route(actions, now);
-        if (fix_server)
+        if (server)
         {
-            fix_server->apply(actions.sends, actions.closes);
+            server->apply(actions.sends, actions.closes);
         }
     };
-    auto serve = [&]
+    auto serve =
+        [&](std::optional<net::TcpServer>& server, auto& gateway, std::chrono::milliseconds wait)
     {
-        auto polled = fix_server->poll(std::chrono::milliseconds(1));
+        auto polled = server->poll(wait);
         auto now = now_ns();
         for (auto& received : polled.received)
         {
             // the gateway may have closed it over an earlier message in this batch
-            if (fix_server->is_open(received.connection))
+            if (server->is_open(received.connection))
             {
-                send(gateway.on_bytes(received.connection, received.bytes, now), now);
+                send(server, gateway.on_bytes(received.connection, received.bytes, now), now);
             }
         }
         for (auto id : polled.disconnected)
@@ -240,14 +266,22 @@ int main(int argc, char** argv)
     {
         auto now = now_ns();
         router.advance(now);
-        send(gateway.on_timer(now), now);
-        if (fix_server)
+        send(*fix_server, fix_gateway.on_timer(now), now);
+        send(*ouch_server, ouch_gateway.on_timer(now), now);
+        // shortcut: one poll per server, so OUCH traffic can wait up to 1 ms behind an idle FIX
+        // poll; put both in one poll set if that matters
+        auto wait = std::chrono::milliseconds(1);
+        if (*fix_server)
         {
-            serve();
+            serve(*fix_server, fix_gateway, std::exchange(wait, {}));
         }
-        else
+        if (*ouch_server)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            serve(*ouch_server, ouch_gateway, std::exchange(wait, {}));
+        }
+        if (wait.count() > 0)
+        {
+            std::this_thread::sleep_for(wait);
         }
         for (auto& [id, entry] : shown)
         {

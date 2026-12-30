@@ -53,6 +53,8 @@ struct Codes
 struct Mapping
 {
     Codes fix{};
+    // no order types: OUCH orders are always limit orders
+    Codes ouch{};
 };
 
 auto merged(Codes standard, const Codes& venue) -> Codes;

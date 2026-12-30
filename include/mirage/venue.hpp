@@ -22,6 +22,14 @@ struct FixSettings
     int port = 9878;
 };
 
+struct OuchSettings
+{
+    // the SoupBinTCP session id clients see
+    std::string session = "1";
+    std::string host = "127.0.0.1";
+    int port = 9879;
+};
+
 // instrument schedules are times of day until instruments_for_day puts them on a date
 struct Venue
 {
@@ -31,6 +39,7 @@ struct Venue
     std::uint64_t seed = 1;
     std::vector<Instrument> instruments{};
     std::optional<FixSettings> fix{};
+    std::optional<OuchSettings> ouch{};
 };
 
 // line and column are 1 based; 0 means the error has no position in the file

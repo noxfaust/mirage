@@ -61,6 +61,24 @@ void check_shared_keys(ConfigReader& reader, const toml::table& table, bool allo
     }
 }
 
+// host and port of a TCP listener such as [fix]
+void read_listener(ConfigReader& reader, const toml::table& table, std::string& host, int& port)
+{
+    if (auto node = table.get("host"))
+    {
+        host = read<std::string>(reader, *node, "host").value_or(host);
+    }
+    if (auto node = table.get("port"))
+    {
+        auto value = read<std::int64_t>(reader, *node, "port").value_or(port);
+        if (value < 0 || value > 65535)
+        {
+            reader.fail(*node, "port must be between 0 and 65535");
+        }
+        port = static_cast<int>(value);
+    }
+}
+
 auto read_limit(ConfigReader& reader, const toml::node& node, std::string_view key) -> PriceLimit
 {
     PriceLimit limit;
@@ -280,7 +298,7 @@ auto parse_venue(std::string_view text, std::string_view source_name)
     const toml::table& root = *parsed;
     ConfigReader reader;
     Venue venue;
-    check_keys(reader, root, {"venue", "defaults", "instrument", "fix"}, "the file");
+    check_keys(reader, root, {"venue", "defaults", "instrument", "fix", "ouch"}, "the file");
 
     if (auto node = root.get("venue"); !node)
     {
@@ -322,20 +340,28 @@ auto parse_venue(std::string_view text, std::string_view source_name)
             {
                 fix.comp_id = read<std::string>(reader, *comp_id, "comp_id").value_or(fix.comp_id);
             }
-            if (auto host = table->get("host"))
-            {
-                fix.host = read<std::string>(reader, *host, "host").value_or(fix.host);
-            }
-            if (auto port = table->get("port"))
-            {
-                auto value = read<std::int64_t>(reader, *port, "port").value_or(fix.port);
-                if (value < 0 || value > 65535)
-                {
-                    reader.fail(*port, "port must be between 0 and 65535");
-                }
-                fix.port = static_cast<int>(value);
-            }
+            read_listener(reader, *table, fix.host, fix.port);
             venue.fix = fix;
+        }
+    }
+
+    if (auto node = root.get("ouch"))
+    {
+        if (auto table = read_table(reader, *node, "ouch"))
+        {
+            check_keys(reader, *table, {"session", "host", "port"}, "[ouch]");
+            OuchSettings ouch;
+            if (auto session = table->get("session"))
+            {
+                ouch.session =
+                    read<std::string>(reader, *session, "session").value_or(ouch.session);
+                if (ouch.session.empty() || ouch.session.size() > 10)
+                {
+                    reader.fail(*session, "session must be 1 to 10 characters");
+                }
+            }
+            read_listener(reader, *table, ouch.host, ouch.port);
+            venue.ouch = ouch;
         }
     }
 

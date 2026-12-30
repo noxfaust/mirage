@@ -80,8 +80,8 @@ flowchart LR
   is a file swap. Fixed layouts (ITCH, OUCH, NNF) are plain structs that list their fields once, and one
   generic codec writes them big-endian. A generator would be more code than they are.
 - **Mapping** turns venue codes into engine values and back, using `mapping.toml`. Each protocol has its
-  standard codes, and a venue only overrides the tables it changes. For now it covers side, order type and
-  time in force for FIX. Next it'll cover the binary protocols, reject reasons and where fields live.
+  standard codes, and a venue only overrides the tables it changes. It covers side, order type and time in
+  force for FIX, and side and time in force for OUCH. Reject reasons and where fields live come next.
 - **Router** owns the exchange's clock and backdoor. It passes reports between order entry gateways, so a
   trade between two protocols reaches both sides. Gateways meet the `order_entry` concept and are template
   parameters of the router, so there's no runtime dispatch.
@@ -113,12 +113,14 @@ write C++.
    codecs so strategies could connect sooner.
 5. **Binary codecs** (done): sbepp for SBE (Euronext Optiq schema compiled and tested), ITCH 5.0 and OUCH 4.2
    as plain structs.
-6. **Mapping layer** (started): `mapping.toml` maps venue codes to engine values for each protocol. FIX
-   side, order type and time in force are done.
-7. **Binary sessions**: SoupBinTCP for order entry and MoldUDP64 for feeds, so the ITCH and OUCH codecs run
-   over the network.
+6. **Mapping layer** (started): `mapping.toml` maps venue codes to engine values for each protocol. Side,
+   order type and time in force are done for FIX and OUCH. Reject reasons and field locations are left.
+7. **Binary sessions** (done): SoupBinTCP (login, replay from a requested message, heartbeats) carrying
+   OUCH 4.2 order entry, with the same session faults as FIX. The server listens for it next to FIX, and a
+   trade between a FIX and an OUCH client reaches both. MoldUDP64 framing and a publisher that splits
+   messages into packets and answers resend requests.
 8. **Pluggable feed output**: the venue pack picks the feed's codec and framing, so the same book changes can
-   go out as ITCH, SBE or anything else.
+   go out as ITCH, SBE or anything else. This is where MoldUDP64 gets wired to the feed and a UDP socket.
 9. **Network backdoor**: scenario scripts, so tests in any language can drive halts, gaps and drops.
 10. **Later**: latency model, replay of recorded market data, pro-rata, stops, icebergs.
 
