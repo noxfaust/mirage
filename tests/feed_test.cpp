@@ -1,7 +1,9 @@
 #include "mirage/feed.hpp"
 
 #include <cstdint>
+#include <string>
 
+#include "mirage/damage.hpp"
 #include "support.hpp"
 
 using namespace mirage;
@@ -85,6 +87,17 @@ int main()
         };
         expect(run(7), run(7));
         expect(run(7) != run(8), true);
+    }
+    // damage works on any datagram, e.g. framed bytes
+    {
+        Damage<std::string> damage;
+        damage.drop_next(1);
+        expect(damage.transmit("a"), std::vector<std::string>{});
+        expect(damage.transmit("b"), std::vector<std::string>{"b"});
+        damage.pause();
+        expect(damage.transmit("c"), std::vector<std::string>{});
+        expect(damage.transmit("d"), std::vector<std::string>{});
+        expect(damage.resume(), std::vector<std::string>{"c", "d"});
     }
     std::println("feed tests passed");
 }
