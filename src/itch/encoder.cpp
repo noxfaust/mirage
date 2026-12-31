@@ -1,5 +1,6 @@
 #include "mirage/itch/encoder.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <format>
 #include <limits>
@@ -30,6 +31,16 @@ auto trading_state(TradingStatus status) -> char
     return 'H';
 }
 
+auto scale(int decimals) -> Price
+{
+    Price result = 1;
+    for (int i = decimals; i < itch_decimals; ++i)
+    {
+        result *= 10;
+    }
+    return result;
+}
+
 }  // namespace
 
 auto check(const std::vector<Instrument>& instruments) -> std::optional<std::string>
@@ -58,6 +69,17 @@ auto check(const std::vector<Instrument>& instruments) -> std::optional<std::str
         }
     }
     return std::nullopt;
+}
+
+void fit_prices(std::vector<Instrument>& instruments)
+{
+    for (auto& instrument : instruments)
+    {
+        Price highest =
+            std::numeric_limits<std::uint32_t>::max() / scale(instrument.price_decimals);
+        instrument.min_price = std::max(instrument.min_price, Price{1});
+        instrument.max_price = std::min(instrument.max_price, highest);
+    }
 }
 
 Encoder::Encoder(const std::vector<Instrument>& instruments, Ns midnight)
@@ -111,14 +133,10 @@ auto Encoder::encode(const Packet& packet) -> std::vector<std::string>
             .stock_locate = static_cast<std::uint16_t>(update.instrument),
             .timestamp = {static_cast<std::uint64_t>(update.time - m_midnight)},
         };
+        // fit_prices keeps engine prices in range, so this never truncates
         auto price = [&](Price engine_price)
         {
-            Price scale = 1;
-            for (int i = listing.decimals; i < itch_decimals; ++i)
-            {
-                scale *= 10;
-            }
-            return static_cast<std::uint32_t>(engine_price * scale);
+            return static_cast<std::uint32_t>(engine_price * scale(listing.decimals));
         };
         auto shares = static_cast<std::uint32_t>(update.qty);
         bool swallowed = executed == update.order_id;

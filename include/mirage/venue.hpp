@@ -40,6 +40,8 @@ struct FeedSettings
     // a multicast group or one host
     std::string host = "127.0.0.1";
     int port = 9880;
+    // resend requests come in unicast, so this can't be a multicast group
+    std::string resend_host = "127.0.0.1";
     int resend_port = 9881;
 };
 

@@ -59,6 +59,7 @@ int main()
         expect(venue->feed->session, std::string("FEED"));
         expect(venue->feed->port, 9880);
         expect(venue->feed->resend_port, 9881);
+        expect(venue->feed->resend_host, std::string("127.0.0.1"));
         expect(venue->instruments.size(), std::size_t{2});
         const auto& acme = venue->instruments[0];
         const auto& globex = venue->instruments[1];
@@ -115,13 +116,16 @@ int main()
         auto venue = parse_venue(
             feed(
                 "[feed]\ncodec = \"itch\"\nframing = \"moldudp64\"\nsession = \"F1\"\n"
-                "host = \"239.1.1.1\"\nport = 5000\nresend_port = 5001\n"),
+                "host = \"239.1.1.1\"\nport = 5000\nresend_host = \"10.0.0.5\"\nresend_port = "
+                "5001\n"),
             "test.toml");
         expect(venue.has_value(), true);
         expect(venue->feed->session, std::string("F1"));
         expect(venue->feed->host, std::string("239.1.1.1"));
         expect(venue->feed->port, 5000);
         expect(venue->feed->resend_port, 5001);
+        // resends come in unicast, so they can't share a multicast feed's address
+        expect(venue->feed->resend_host, std::string("10.0.0.5"));
         expect(parse_venue(feed(""), "test.toml")->feed.has_value(), false);
         expect(
             config_error(feed("[feed]\ncodec = \"sbe\"\n")),

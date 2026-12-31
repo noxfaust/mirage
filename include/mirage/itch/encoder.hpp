@@ -15,6 +15,10 @@ namespace mirage::itch
 // nullopt if every instrument fits ITCH; otherwise names the first that doesn't and why
 auto check(const std::vector<Instrument>& instruments) -> std::optional<std::string>;
 
+// narrows each instrument's price range to what ITCH carries: positive and 32 bits at 4 decimals;
+// instruments must pass `check`
+void fit_prices(std::vector<Instrument>& instruments);
+
 // turns numbered engine packets into ITCH 5.0 message bodies; instruments must pass `check`
 class Encoder
 {

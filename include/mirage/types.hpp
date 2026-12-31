@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -125,6 +126,9 @@ struct Instrument
     Qty lot_size = 1;
     Qty min_qty = 1;
     Qty max_qty = 1'000'000;
+    // prices outside are refused, e.g. ones the instrument's feed can't carry
+    Price min_price = std::numeric_limits<Price>::min();
+    Price max_price = std::numeric_limits<Price>::max();
     // e.g. yesterday's close; auctions replace it with their price
     std::optional<Price> reference_price{};
     // around the reference price, like NSE price bands or Euronext static collars

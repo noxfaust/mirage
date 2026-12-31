@@ -74,7 +74,7 @@ The encoder keeps each live order's quantity, which MODIFY and the swallowing ru
 Field rules: stock locate is the instrument id. Timestamps are nanoseconds since midnight. Prices are
 converted from the instrument's decimals to ITCH's 4. Tracking number is 0.
 
-Before the server starts, the encoder checks the instruments and refuses to start with a message naming
+Before the server starts, the encoder narrows each instrument's price range so the engine refuses prices ITCH can't carry (positive, 32 bits at 4 decimals). It also checks the instruments and refuses to start with a message naming
 the instrument if: the id is over 65535, the symbol is over 8 characters, `price_decimals` is over 4, or
 `max_qty` is over 2^32 - 1.
 
@@ -114,6 +114,8 @@ framing = "moldudp64"
 session = "FEED1"
 host = "239.1.1.1"
 port = 9880
+# resend requests come in unicast, so they need their own address
+resend_host = "10.0.0.5"
 resend_port = 9881
 ```
 

@@ -96,6 +96,20 @@ int main()
         expect(reason(limit(ALICE, Side::BUY, 5500, 2)), RejectReason::NONE);
     }
 
+    // prices outside the instrument's range are refused, e.g. what its feed can't carry
+    {
+        auto engine = es_engine({.min_price = 25, .max_price = 10'000});
+        auto reason = [&](Request r)
+        {
+            return engine.handle(r, 0).execs[0].reject_reason;
+        };
+        expect(reason(limit(ALICE, Side::BUY, 10'025, 1)), RejectReason::PRICE_OUT_OF_BAND);
+        expect(reason(limit(ALICE, Side::BUY, 0, 1)), RejectReason::PRICE_OUT_OF_BAND);
+        expect(reason(limit(ALICE, Side::BUY, -25, 1)), RejectReason::PRICE_OUT_OF_BAND);
+        expect(reason(limit(ALICE, Side::BUY, 10'000, 1)), RejectReason::NONE);
+        expect(reason(limit(ALICE, Side::SELL, 25, 1)), RejectReason::NONE);
+    }
+
     // cancels still work while halted
     {
         auto engine = es_engine();

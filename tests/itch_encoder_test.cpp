@@ -191,6 +191,17 @@ int main()
         expect(std::get<itch::AddOrder>(out[1]).price, std::uint32_t{12'505});
     }
 
+    // prices ITCH can carry: positive and within 32 bits at 4 decimals
+    {
+        std::vector<Instrument> instruments{acme()};
+        itch::fit_prices(instruments);
+        expect(instruments[0].min_price, Price{1});
+        expect(instruments[0].max_price, Price{42'949'672});
+        instruments[0].max_price = 1000;
+        itch::fit_prices(instruments);
+        expect(instruments[0].max_price, Price{1000});
+    }
+
     // instruments ITCH can't carry
     {
         auto edge = acme();

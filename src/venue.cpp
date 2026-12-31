@@ -371,7 +371,8 @@ auto parse_venue(std::string_view text, std::string_view source_name)
         if (auto table = read_table(reader, *node, "feed"))
         {
             check_keys(
-                reader, *table, {"codec", "framing", "session", "host", "port", "resend_port"},
+                reader, *table,
+                {"codec", "framing", "session", "host", "port", "resend_host", "resend_port"},
                 "[feed]");
             FeedSettings feed;
             auto pick = [&](std::string_view key, std::string& value, std::string_view only)
@@ -401,6 +402,11 @@ auto parse_venue(std::string_view text, std::string_view source_name)
                 }
             }
             read_listener(reader, *table, feed.host, feed.port);
+            if (auto node = table->get("resend_host"))
+            {
+                feed.resend_host =
+                    read<std::string>(reader, *node, "resend_host").value_or(feed.resend_host);
+            }
             if (auto node = table->get("resend_port"))
             {
                 auto value =

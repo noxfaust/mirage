@@ -522,6 +522,10 @@ auto Engine::take_injected_reject() noexcept -> RejectReason
 auto Engine::check_price(const Book& book, Price price) const -> RejectReason
 {
     const auto& instrument = book.instrument;
+    if (price < instrument.min_price || price > instrument.max_price)
+    {
+        return RejectReason::PRICE_OUT_OF_BAND;
+    }
     if (price % tick_at(instrument, price) != 0)
     {
         return RejectReason::BAD_PRICE_TICK;

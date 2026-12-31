@@ -177,6 +177,16 @@ int main(int argc, char** argv)
     }
 
     auto instruments = instruments_for_day(*venue, *midnight);
+    if (venue->feed)
+    {
+        if (auto problem = itch::check(instruments))
+        {
+            std::println(stderr, "mirage: {}", *problem);
+            return 1;
+        }
+        // the engine refuses what the feed can't carry, so the feed never sends a wrong price
+        itch::fit_prices(instruments);
+    }
     Exchange exchange{.engine = Engine(instruments), .feed = Feed(venue->seed)};
     auto fix_settings = venue->fix.value_or(FixSettings{});
     fix::Gateway fix_gateway(
@@ -224,13 +234,8 @@ int main(int argc, char** argv)
     if (venue->feed)
     {
         const auto& settings = *venue->feed;
-        if (auto problem = itch::check(instruments))
-        {
-            std::println(stderr, "mirage: {}", *problem);
-            return 1;
-        }
         auto sender = net::UdpSender::open(settings.host, settings.port);
-        auto resends = sender ? net::UdpServer::open(settings.host, settings.resend_port)
+        auto resends = sender ? net::UdpServer::open(settings.resend_host, settings.resend_port)
                               : std::unexpected(sender.error());
         if (!resends)
         {
@@ -290,8 +295,8 @@ int main(int argc, char** argv)
     {
         const auto& settings = *venue->feed;
         std::println(
-            "feed: sending to {}:{}, resends on {}:{}", settings.host, settings.port, settings.host,
-            feed->resends.port());
+            "feed: sending to {}:{}, resends on {}:{}", settings.host, settings.port,
+            settings.resend_host, feed->resends.port());
     }
     // the port line is how scripts and tests find a port picked by the system
     std::fflush(stdout);
