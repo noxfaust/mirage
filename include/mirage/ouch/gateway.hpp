@@ -148,6 +148,8 @@ private:
     void send(Client& client, const Message& message, Ns now);
     void forget(Client& client, OrderId order_id);
     auto timestamp(Ns time) const -> std::uint64_t;
+    auto reject_code(RejectReason reason) const -> char;
+    auto cancel_code(CancelReason reason) const -> char;
 
     Exchange& m_exchange;
     GatewayConfig m_config;

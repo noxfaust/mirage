@@ -80,8 +80,9 @@ flowchart LR
   is a file swap. Fixed layouts (ITCH, OUCH, NNF) are plain structs that list their fields once, and one
   generic codec writes them big-endian. A generator would be more code than they are.
 - **Mapping** turns venue codes into engine values and back, using `mapping.toml`. Each protocol has its
-  standard codes, and a venue only overrides the tables it changes. It covers side, order type and time in
-  force for FIX, and side and time in force for OUCH. Reject reasons and where fields live come next.
+  standard codes, and a venue only overrides the tables it changes. It covers side, order type, time in
+  force and reject reasons for FIX, and side, time in force, reject and cancel reasons for OUCH. A reason
+  without a code gets the protocol's catch-all. Moving a field to another tag waits until a pack needs it.
 - **Router** owns the exchange's clock and backdoor. It passes reports between order entry gateways, so a
   trade between two protocols reaches both sides. Gateways meet the `order_entry` concept and are template
   parameters of the router, so there's no runtime dispatch.
@@ -113,8 +114,8 @@ write C++.
    codecs so strategies could connect sooner.
 5. **Binary codecs** (done): sbepp for SBE (Euronext Optiq schema compiled and tested), ITCH 5.0 and OUCH 4.2
    as plain structs.
-6. **Mapping layer** (started): `mapping.toml` maps venue codes to engine values for each protocol. Side,
-   order type and time in force are done for FIX and OUCH. Reject reasons and field locations are left.
+6. **Mapping layer** (done): `mapping.toml` maps venue codes to engine values for each protocol: side, order
+   type, time in force, and reject and cancel reasons.
 7. **Binary sessions** (done): SoupBinTCP (login, replay from a requested message, heartbeats) carrying
    OUCH 4.2 order entry, with the same session faults as FIX. The server listens for it next to FIX, and a
    trade between a FIX and an OUCH client reaches both. MoldUDP64 framing and a publisher that splits

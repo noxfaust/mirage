@@ -47,11 +47,15 @@ struct Codes
     CodeTable<Side> side{};
     CodeTable<OrderType> order_type{};
     CodeTable<TimeInForce> time_in_force{};
+    // reasons only go out; one without a code gets the protocol's catch-all
+    CodeTable<RejectReason> reject_reason{};
+    CodeTable<CancelReason> cancel_reason{};
 };
 
 // a venue pack's mapping.toml
 struct Mapping
 {
+    // no cancel reasons: FIX only says why in free text
     Codes fix{};
     // no order types: OUCH orders are always limit orders
     Codes ouch{};

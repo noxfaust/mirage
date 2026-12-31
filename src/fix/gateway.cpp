@@ -68,19 +68,9 @@ auto cancel_text(CancelReason reason) -> std::string_view
 }
 
 // OrdRejReason; 4.2 has no 99 (other), so it gets 0 (broker or exchange option)
-auto ord_rej_reason(RejectReason reason, bool fix42) -> std::string
+auto ord_rej_reason(const Codes& codes, RejectReason reason, bool fix42) -> std::string
 {
-    switch (reason)
-    {
-        case RejectReason::UNKNOWN_INSTRUMENT:
-            return "1";
-        case RejectReason::MARKET_CLOSED:
-            return "2";
-        case RejectReason::QTY_OUT_OF_RANGE:
-            return "3";
-        default:
-            return fix42 ? "0" : "99";
-    }
+    return std::string(codes.reject_reason.to_venue(reason).value_or(fix42 ? "0" : "99"));
 }
 
 auto exec_type(const ExecReport& report, bool fix42) -> std::string
@@ -152,6 +142,11 @@ auto standard_codes() -> Codes
         .order_type = {.codes = {{"1", OrderType::MARKET}, {"2", OrderType::LIMIT}}},
         .time_in_force =
             {.codes = {{"0", TimeInForce::DAY}, {"3", TimeInForce::IOC}, {"4", TimeInForce::FOK}}},
+        .reject_reason =
+            {.codes =
+                 {{"1", RejectReason::UNKNOWN_INSTRUMENT},
+                  {"2", RejectReason::MARKET_CLOSED},
+                  {"3", RejectReason::QTY_OUT_OF_RANGE}}},
     };
 }
 
@@ -540,7 +535,7 @@ void Gateway::reject(
         report.fields.end(), {
                                  {150, "8"},
                                  {39, "8"},
-                                 {103, ord_rej_reason(reason, fix42)},
+                                 {103, ord_rej_reason(m_config.codes, reason, fix42)},
                                  {55, pending.symbol},
                                  {54, pending.side},
                                  {38, pending.qty},
@@ -665,7 +660,7 @@ auto Gateway::execution_report(Client& client, const ExecReport& report) -> Mess
     f.push_back({39, ord_status(report, fix42)});
     if (report.type == ExecType::REJECTED)
     {
-        f.push_back({103, ord_rej_reason(report.reject_reason, fix42)});
+        f.push_back({103, ord_rej_reason(m_config.codes, report.reject_reason, fix42)});
     }
     f.push_back({55, order.symbol});
     f.push_back({54, std::string(m_config.codes.side.to_venue(report.side).value_or(""))});

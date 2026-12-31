@@ -68,6 +68,25 @@ int main()
         expect(codes.side.to_engine("T"), std::optional(Side::SELL));
     }
 
+    // reasons can share a code, and ones left out fall back to the gateway's catch-all
+    {
+        auto mapping = parse_mapping(
+            "[ouch.reject_reason]\nbad_price_tick = \"P\"\nprice_out_of_band = \"P\"\n"
+            "[ouch.cancel_reason]\nexpired = \"D\"\n",
+            "mapping.toml");
+        expect(mapping.has_value(), true);
+        auto codes = merged(ouch::standard_codes(), mapping->ouch);
+        expect(
+            codes.reject_reason.to_venue(RejectReason::PRICE_OUT_OF_BAND),
+            std::optional<std::string_view>("P"));
+        expect(
+            codes.reject_reason.to_venue(RejectReason::MARKET_CLOSED),
+            std::optional<std::string_view>());
+        expect(
+            codes.cancel_reason.to_venue(CancelReason::EXPIRED),
+            std::optional<std::string_view>("D"));
+    }
+
     // mistakes are reported at their line
     {
         expect(mapping_error(""), std::string("ok"));
@@ -89,6 +108,12 @@ int main()
         expect(
             mapping_error("[fix.order_type]\nlimit = []\n"),
             std::string("2: limit needs at least one code"));
+        expect(
+            mapping_error("[fix.cancel_reason]\nexpired = \"C\"\n"),
+            std::string("1: unknown key \"cancel_reason\" in [fix]"));
+        expect(
+            mapping_error("[ouch.reject_reason]\nmarket_closed = \"CL\"\n"),
+            std::string("2: market_closed must be one character"));
         expect(
             mapping_error("[fix.order_type]\nlimit = 2\n"),
             std::string("2: limit must be a string"));

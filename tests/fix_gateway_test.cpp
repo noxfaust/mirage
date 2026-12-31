@@ -375,6 +375,7 @@ int main()
         auto ex = exchange();
         auto codes = fix::standard_codes();
         codes.side.codes.push_back({"5", Side::SELL});
+        codes.reject_reason.codes = {{"18", RejectReason::UNKNOWN_INSTRUMENT}};
         Gateway gateway(ex, instruments, {.codes = codes});
         FixClient alice{.gateway = &gateway, .comp_id = "ALICE"};
         alice.logon();
@@ -385,6 +386,9 @@ int main()
         auto bad = alice.take(alice.order("a2", "7", "125.00", "10"));
         expect(tag(bad[0], 150), std::string("8"));
         expect(tag(bad[0], 58), std::string("unknown Side"));
+        auto unknown = alice.ask(
+            "D", {{11, "a3"}, {55, "NOPE"}, {54, "1"}, {38, "1"}, {40, "2"}, {44, "1.00"}});
+        expect(tag(unknown[0], 103), std::string("18"));
     }
     std::println("fix gateway tests passed");
 }

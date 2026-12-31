@@ -200,6 +200,17 @@ int main()
         expect(kinds(alice.ask(enter("a4", 'B', 1'240'000, 10))).empty(), true);
     }
 
+    // a venue's own reject code
+    {
+        auto ex = exchange();
+        auto codes = ouch::standard_codes();
+        codes.reject_reason.codes = {{"P", RejectReason::BAD_PRICE_TICK}};
+        ouch::Gateway gateway(ex, instruments, {.codes = codes});
+        OuchClient alice{.gateway = &gateway};
+        alice.login();
+        expect(as<ouch::Rejected>(alice.ask(enter("a1", 'B', 1'250'050, 10))[0]).reason, 'P');
+    }
+
     // an IOC that can't fill is accepted, then cancelled
     {
         auto ex = exchange();

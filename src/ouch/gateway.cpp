@@ -48,42 +48,6 @@ auto to_ouch_price(Price price, int decimals) -> std::uint32_t
     return static_cast<std::uint32_t>(price * power_of_ten(ouch_decimals - decimals));
 }
 
-auto reject_reason(RejectReason reason) -> char
-{
-    switch (reason)
-    {
-        case RejectReason::UNKNOWN_INSTRUMENT:
-            return 'S';
-        case RejectReason::MARKET_CLOSED:
-            return 'C';
-        case RejectReason::BAD_PRICE_TICK:
-        case RejectReason::PRICE_OUT_OF_BAND:
-            return 'X';
-        case RejectReason::BAD_QTY_LOT:
-        case RejectReason::QTY_OUT_OF_RANGE:
-            return 'Z';
-        default:
-            return 'O';
-    }
-}
-
-auto cancel_reason(CancelReason reason) -> char
-{
-    switch (reason)
-    {
-        case CancelReason::UNFILLED:
-            return 'I';
-        case CancelReason::SELF_TRADE:
-            return 'Q';
-        case CancelReason::EXCHANGE:
-            return 'S';
-        case CancelReason::EXPIRED:
-            return 'E';
-        default:
-            return 'U';
-    }
-}
-
 template <std::size_t N>
 auto text(const Alpha<N>& field) -> std::string
 {
@@ -102,6 +66,20 @@ auto standard_codes() -> Codes
                  {{"99998", TimeInForce::DAY},
                   {"99999", TimeInForce::DAY},
                   {"0", TimeInForce::IOC}}},
+        .reject_reason =
+            {.codes =
+                 {{"S", RejectReason::UNKNOWN_INSTRUMENT},
+                  {"C", RejectReason::MARKET_CLOSED},
+                  {"X", RejectReason::BAD_PRICE_TICK},
+                  {"X", RejectReason::PRICE_OUT_OF_BAND},
+                  {"Z", RejectReason::BAD_QTY_LOT},
+                  {"Z", RejectReason::QTY_OUT_OF_RANGE}}},
+        .cancel_reason =
+            {.codes =
+                 {{"I", CancelReason::UNFILLED},
+                  {"Q", CancelReason::SELF_TRADE},
+                  {"S", CancelReason::EXCHANGE},
+                  {"E", CancelReason::EXPIRED}}},
     };
 }
 
@@ -325,30 +303,33 @@ void Gateway::enter(Client& c, const EnterOrder& order, Ns now)
     {
         return;
     }
-    auto reject = [&](char reason)
+    auto reject = [&](RejectReason reason)
     {
         send(
             c,
             Rejected{
-                .timestamp = timestamp(now), .order_token = order.order_token, .reason = reason},
+                .timestamp = timestamp(now),
+                .order_token = order.order_token,
+                .reason = reject_code(reason),
+            },
             now);
     };
     auto symbol = m_symbols.find(text(order.stock));
     if (symbol == m_symbols.end())
     {
-        return reject('S');
+        return reject(RejectReason::UNKNOWN_INSTRUMENT);
     }
     const auto& instrument = *symbol->second;
     auto side = m_config.codes.side.to_engine(std::string(1, order.side));
     auto tif = m_config.codes.time_in_force.to_engine(std::to_string(order.time_in_force));
     if (!side || !tif)
     {
-        return reject('O');
+        return reject(RejectReason::NONE);
     }
     auto price = to_engine_price(order.price, instrument.price_decimals);
     if (!price)
     {
-        return reject('X');
+        return reject(RejectReason::BAD_PRICE_TICK);
     }
     NewOrder request{
         .trader = c.trader,
@@ -382,7 +363,7 @@ void Gateway::replace(Client& c, const ReplaceOrder& request, Ns now)
             Rejected{
                 .timestamp = timestamp(now),
                 .order_token = request.replacement_order_token,
-                .reason = 'X',
+                .reason = reject_code(RejectReason::BAD_PRICE_TICK),
             },
             now);
         return;
@@ -515,7 +496,7 @@ void Gateway::report_to(Client& c, const ExecReport& report, Ns now)
                 Rejected{
                     .timestamp = stamp,
                     .order_token = intent->second.order.order_token,
-                    .reason = reject_reason(report.reject_reason),
+                    .reason = reject_code(report.reject_reason),
                 },
                 now);
             m_intents.erase(intent);
@@ -558,7 +539,7 @@ void Gateway::report_to(Client& c, const ExecReport& report, Ns now)
                     .timestamp = stamp,
                     .order_token = live->second.order.order_token,
                     .decrement_shares = static_cast<std::uint32_t>(live->second.leaves),
-                    .reason = cancel_reason(report.cancel_reason),
+                    .reason = cancel_code(report.cancel_reason),
                 },
                 now);
             forget(c, report.order_id);
@@ -586,7 +567,7 @@ void Gateway::report_to(Client& c, const ExecReport& report, Ns now)
                         .timestamp = stamp,
                         .order_token = order.order.order_token,
                         .decrement_shares = static_cast<std::uint32_t>(decrement),
-                        .reason = 'U',
+                        .reason = cancel_code(CancelReason::REQUESTED),
                     },
                     now);
                 m_intents.erase(intent);
@@ -633,7 +614,7 @@ void Gateway::report_to(Client& c, const ExecReport& report, Ns now)
                     Rejected{
                         .timestamp = stamp,
                         .order_token = intent->second.order.order_token,
-                        .reason = reject_reason(report.reject_reason),
+                        .reason = reject_code(report.reject_reason),
                     },
                     now);
             }
@@ -658,6 +639,17 @@ void Gateway::forget(Client& c, OrderId order_id)
     }
     c.orders.erase(text(live->second.order.order_token));
     m_orders.erase(live);
+}
+
+// O (other) and U (user requested) are OUCH's catch-alls
+auto Gateway::reject_code(RejectReason reason) const -> char
+{
+    return m_config.codes.reject_reason.to_venue(reason).value_or("O").front();
+}
+
+auto Gateway::cancel_code(CancelReason reason) const -> char
+{
+    return m_config.codes.cancel_reason.to_venue(reason).value_or("U").front();
 }
 
 auto Gateway::timestamp(Ns time) const -> std::uint64_t
