@@ -44,7 +44,7 @@ Euronext and NSE are only test cases: if a pack for one needs engine changes, th
 ```
 venues/
   example/
-    venue.toml        rules, phases, tick tables, instruments, ports
+    venue.toml        rules, phases, tick tables, instruments, ports, feed codec and framing
     mapping.toml      venue codes <-> engine values, per protocol (optional)
   euronext/
     mdg-sbe.xml       a real SBE schema, as Euronext publishes it
@@ -86,11 +86,14 @@ flowchart LR
 - **Router** owns the exchange's clock and backdoor. It passes reports between order entry gateways, so a
   trade between two protocols reaches both sides. Gateways meet the `order_entry` concept and are template
   parameters of the router, so there's no runtime dispatch.
-- **Transport** (`mirage::net`) is `TcpServer` for order entry and `UdpSender` for feeds. They only move
-  bytes. The server program wires them to gateways.
+- **Transport** (`mirage::net`) is `TcpServer` for order entry, `UdpSender` for feeds and `UdpServer` for
+  resend requests. They only move bytes. The server program wires them to gateways.
 - **Engine** keeps the order books and matches orders using the rules in `venue.toml`. It knows nothing about
   protocols.
-- **Feed** numbers book changes and sends them. It can lose, repeat, shuffle or hold them on purpose.
+- **Feed** numbers book changes. `FeedOutput` turns them into wire datagrams with the codec and framing
+  the venue pack picks (ITCH 5.0 over MoldUDP64 for now), then can lose, repeat, shuffle or hold the
+  datagrams on purpose. Damage comes after framing, so a lost datagram is a gap a client can ask to have
+  resent.
 - **Backdoor** lets a test control the engine, the feed and the sessions: stop trading, reject orders, clear
   the book, break the feed, drop a connection, skip a sequence number, hold back acks.
 - Time comes from the caller, so tests can fake the clock.
@@ -120,10 +123,12 @@ write C++.
    OUCH 4.2 order entry, with the same session faults as FIX. The server listens for it next to FIX, and a
    trade between a FIX and an OUCH client reaches both. MoldUDP64 framing and a publisher that splits
    messages into packets and answers resend requests.
-8. **Pluggable feed output**: the venue pack picks the feed's codec and framing, so the same book changes can
-   go out as ITCH, SBE or anything else. This is where MoldUDP64 gets wired to the feed and a UDP socket.
+8. **Pluggable feed output** (done): `[feed]` in `venue.toml` picks the codec and framing. ITCH 5.0 over
+   MoldUDP64 goes out on UDP, with resend requests answered and feed faults applied to the datagrams.
 9. **Network backdoor**: scenario scripts, so tests in any language can drive halts, gaps and drops.
-10. **Later**: latency model, replay of recorded market data, pro-rata, stops, icebergs.
+10. **SBE feed output**: a mapping file that drives the sbepp codec, so an SBE venue's book messages need no
+    new C++.
+11. **Later**: latency model, replay of recorded market data, pro-rata, stops, icebergs.
 
 ## Open questions
 

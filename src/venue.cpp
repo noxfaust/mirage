@@ -298,7 +298,8 @@ auto parse_venue(std::string_view text, std::string_view source_name)
     const toml::table& root = *parsed;
     ConfigReader reader;
     Venue venue;
-    check_keys(reader, root, {"venue", "defaults", "instrument", "fix", "ouch"}, "the file");
+    check_keys(
+        reader, root, {"venue", "defaults", "instrument", "fix", "ouch", "feed"}, "the file");
 
     if (auto node = root.get("venue"); !node)
     {
@@ -362,6 +363,55 @@ auto parse_venue(std::string_view text, std::string_view source_name)
             }
             read_listener(reader, *table, ouch.host, ouch.port);
             venue.ouch = ouch;
+        }
+    }
+
+    if (auto node = root.get("feed"))
+    {
+        if (auto table = read_table(reader, *node, "feed"))
+        {
+            check_keys(
+                reader, *table, {"codec", "framing", "session", "host", "port", "resend_port"},
+                "[feed]");
+            FeedSettings feed;
+            auto pick = [&](std::string_view key, std::string& value, std::string_view only)
+            {
+                auto item = table->get(key);
+                if (!item)
+                {
+                    return;
+                }
+                value = read<std::string>(reader, *item, key).value_or(value);
+                if (value != only)
+                {
+                    reader.fail(
+                        *item,
+                        std::format("unknown {} \"{}\"; use one of \"{}\"", key, value, only));
+                }
+            };
+            pick("codec", feed.codec, "itch");
+            pick("framing", feed.framing, "moldudp64");
+            if (auto session = table->get("session"))
+            {
+                feed.session =
+                    read<std::string>(reader, *session, "session").value_or(feed.session);
+                if (feed.session.empty() || feed.session.size() > 10)
+                {
+                    reader.fail(*session, "session must be 1 to 10 characters");
+                }
+            }
+            read_listener(reader, *table, feed.host, feed.port);
+            if (auto node = table->get("resend_port"))
+            {
+                auto value =
+                    read<std::int64_t>(reader, *node, "resend_port").value_or(feed.resend_port);
+                if (value < 0 || value > 65535)
+                {
+                    reader.fail(*node, "resend_port must be between 0 and 65535");
+                }
+                feed.resend_port = static_cast<int>(value);
+            }
+            venue.feed = feed;
         }
     }
 

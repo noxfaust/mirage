@@ -14,9 +14,14 @@
 #include <utility>
 
 #include "mirage/exchange.hpp"
+#include "mirage/feed_output.hpp"
 #include "mirage/fix/gateway.hpp"
+#include "mirage/itch/encoder.hpp"
 #include "mirage/mapping.hpp"
+#include "mirage/moldudp64/publisher.hpp"
 #include "mirage/net/tcp_server.hpp"
+#include "mirage/net/udp_sender.hpp"
+#include "mirage/net/udp_server.hpp"
 #include "mirage/ouch/gateway.hpp"
 #include "mirage/router.hpp"
 #include "mirage/venue.hpp"
@@ -207,9 +212,61 @@ int main(int argc, char** argv)
     {
         return 1;
     }
+    // shortcut: ITCH over MoldUDP64 is the only codec and framing, so the parser's choice needs no
+    // switch yet
+    struct LiveFeed
+    {
+        net::UdpSender sender;
+        net::UdpServer resends;
+        FeedOutput<itch::Encoder, moldudp64::Publisher> output;
+    };
+    std::optional<LiveFeed> feed;
+    if (venue->feed)
+    {
+        const auto& settings = *venue->feed;
+        if (auto problem = itch::check(instruments))
+        {
+            std::println(stderr, "mirage: {}", *problem);
+            return 1;
+        }
+        auto sender = net::UdpSender::open(settings.host, settings.port);
+        auto resends = sender ? net::UdpServer::open(settings.host, settings.resend_port)
+                              : std::unexpected(sender.error());
+        if (!resends)
+        {
+            std::println(stderr, "mirage: {}", resends.error());
+            return 1;
+        }
+        feed.emplace(
+            std::move(*sender), std::move(*resends),
+            FeedOutput(
+                itch::Encoder(instruments, *midnight), moldudp64::Publisher(settings.session),
+                venue->seed));
+    }
+    auto broadcast = [&](const std::vector<std::string>& datagrams)
+    {
+        for (const auto& datagram : datagrams)
+        {
+            feed->sender.send(datagram);
+        }
+    };
+    auto publish = [&](const std::vector<Packet>& packets, Ns now)
+    {
+        if (feed)
+        {
+            broadcast(feed->output.publish(packets, now));
+        }
+    };
+    if (feed)
+    {
+        broadcast(feed->output.start(now_ns()));
+    }
     std::println("mirage: venue {} with {} instruments", venue->name, venue->instruments.size());
     // catch up on today's schedule before reporting where each instrument stands
-    router.advance(now_ns());
+    {
+        auto now = now_ns();
+        publish(router.advance(now), now);
+    }
     std::map<InstrumentId, std::pair<std::string, TradingStatus>> shown;
     for (const auto& instrument : venue->instruments)
     {
@@ -229,6 +286,13 @@ int main(int argc, char** argv)
             "ouch: listening on {}:{} as session {}", ouch_settings.host, (*ouch_server)->port(),
             ouch_settings.session);
     }
+    if (feed)
+    {
+        const auto& settings = *venue->feed;
+        std::println(
+            "feed: sending to {}:{}, resends on {}:{}", settings.host, settings.port, settings.host,
+            feed->resends.port());
+    }
     // the port line is how scripts and tests find a port picked by the system
     std::fflush(stdout);
 
@@ -236,8 +300,7 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, request_stop);
     auto send = [&](std::optional<net::TcpServer>& server, Actions actions, Ns now)
     {
-        // shortcut: market data has no transport yet, so the router's packets are dropped
-        router.route(actions, now);
+        publish(router.route(actions, now), now);
         if (server)
         {
             server->apply(actions.sends, actions.closes);
@@ -265,7 +328,7 @@ int main(int argc, char** argv)
     while (!g_stop)
     {
         auto now = now_ns();
-        router.advance(now);
+        publish(router.advance(now), now);
         send(*fix_server, fix_gateway.on_timer(now), now);
         send(*ouch_server, ouch_gateway.on_timer(now), now);
         // shortcut: one poll per server, so OUCH traffic can wait up to 1 ms behind an idle FIX
@@ -278,6 +341,17 @@ int main(int argc, char** argv)
         if (*ouch_server)
         {
             serve(*ouch_server, ouch_gateway, std::exchange(wait, {}));
+        }
+        if (feed)
+        {
+            broadcast(feed->output.on_timer(now));
+            for (const auto& request : feed->resends.receive())
+            {
+                if (auto reply = feed->output.answer(request.bytes))
+                {
+                    feed->resends.reply(request.from, *reply);
+                }
+            }
         }
         if (wait.count() > 0)
         {
@@ -294,6 +368,10 @@ int main(int argc, char** argv)
                 std::fflush(stdout);
             }
         }
+    }
+    if (feed)
+    {
+        feed->sender.send(feed->output.end_of_session());
     }
     std::println("mirage: stopped");
 }

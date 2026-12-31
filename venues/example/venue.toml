@@ -18,6 +18,15 @@ session = "1"
 host = "127.0.0.1"
 port = 9879
 
+# market data goes out as ITCH 5.0 over MoldUDP64; lost packets can be asked for again on resend_port
+[feed]
+codec = "itch"
+framing = "moldudp64"
+session = "FEED"
+host = "127.0.0.1"
+port = 9880
+resend_port = 9881
+
 # every instrument gets these unless it sets its own
 [defaults]
 # 12500 means 125.00 on the wire

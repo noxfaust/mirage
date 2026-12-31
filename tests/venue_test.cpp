@@ -53,6 +53,12 @@ int main()
         expect(venue->ouch.has_value(), true);
         expect(venue->ouch->port, 9879);
         expect(venue->ouch->session, std::string("1"));
+        expect(venue->feed.has_value(), true);
+        expect(venue->feed->codec, std::string("itch"));
+        expect(venue->feed->framing, std::string("moldudp64"));
+        expect(venue->feed->session, std::string("FEED"));
+        expect(venue->feed->port, 9880);
+        expect(venue->feed->resend_port, 9881);
         expect(venue->instruments.size(), std::size_t{2});
         const auto& acme = venue->instruments[0];
         const auto& globex = venue->instruments[1];
@@ -98,6 +104,41 @@ int main()
             std::string(head) +
             "[ouch]\nsession = \"ELEVENCHARS\"\n[[instrument]]\nid = 1\nsymbol = \"A\"\n"),
         std::string("4: session must be 1 to 10 characters"));
+
+    // the feed: codec, framing and where it goes
+    {
+        auto feed = [&](std::string_view table)
+        {
+            return std::string(head) + std::string(table) +
+                   "[[instrument]]\nid = 1\nsymbol = \"A\"\n";
+        };
+        auto venue = parse_venue(
+            feed(
+                "[feed]\ncodec = \"itch\"\nframing = \"moldudp64\"\nsession = \"F1\"\n"
+                "host = \"239.1.1.1\"\nport = 5000\nresend_port = 5001\n"),
+            "test.toml");
+        expect(venue.has_value(), true);
+        expect(venue->feed->session, std::string("F1"));
+        expect(venue->feed->host, std::string("239.1.1.1"));
+        expect(venue->feed->port, 5000);
+        expect(venue->feed->resend_port, 5001);
+        expect(parse_venue(feed(""), "test.toml")->feed.has_value(), false);
+        expect(
+            config_error(feed("[feed]\ncodec = \"sbe\"\n")),
+            std::string("4: unknown codec \"sbe\"; use one of \"itch\""));
+        expect(
+            config_error(feed("[feed]\nframing = \"udp\"\n")),
+            std::string("4: unknown framing \"udp\"; use one of \"moldudp64\""));
+        expect(
+            config_error(feed("[feed]\nsession = \"ELEVENCHARS\"\n")),
+            std::string("4: session must be 1 to 10 characters"));
+        expect(
+            config_error(feed("[feed]\nresend_port = 70000\n")),
+            std::string("4: resend_port must be between 0 and 65535"));
+        expect(
+            config_error(feed("[feed]\nmulticast = 1\n")),
+            std::string("4: unknown key \"multicast\" in [feed]"));
+    }
 
     // typos are errors, not silently ignored, and point at the right line
     expect(

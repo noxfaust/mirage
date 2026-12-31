@@ -30,6 +30,19 @@ struct OuchSettings
     int port = 9879;
 };
 
+struct FeedSettings
+{
+    // only "itch" and "moldudp64" for now; the parser refuses anything else
+    std::string codec = "itch";
+    std::string framing = "moldudp64";
+    // the MoldUDP64 session clients see
+    std::string session = "FEED";
+    // a multicast group or one host
+    std::string host = "127.0.0.1";
+    int port = 9880;
+    int resend_port = 9881;
+};
+
 // instrument schedules are times of day until instruments_for_day puts them on a date
 struct Venue
 {
@@ -40,6 +53,7 @@ struct Venue
     std::vector<Instrument> instruments{};
     std::optional<FixSettings> fix{};
     std::optional<OuchSettings> ouch{};
+    std::optional<FeedSettings> feed{};
 };
 
 // line and column are 1 based; 0 means the error has no position in the file
