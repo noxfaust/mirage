@@ -5,7 +5,12 @@
 #include <string>
 #include <vector>
 
+#include "mirage/detail/overloaded.hpp"
 #include "mirage/exchange.hpp"
+#include "mirage/feed_output.hpp"
+#include "mirage/itch/encoder.hpp"
+#include "mirage/itch/message.hpp"
+#include "mirage/moldudp64/publisher.hpp"
 #include "support.hpp"
 
 using namespace mirage;
@@ -186,7 +191,7 @@ auto instruments() -> std::vector<Instrument>
         },
         {
             .id = 3,
-            .symbol = "SCHEDULED",
+            .symbol = "SCHEDULE",
             .reference_price = 200,
             .stp = SelfTradePrevention::NONE,
             .initial_status = TradingStatus::AUCTION,
@@ -413,6 +418,127 @@ void clean_feed(std::uint64_t seed, int steps)
     }
 }
 
+// one instrument's book as an ITCH client rebuilds it from the wire
+struct ItchBook
+{
+    FeedBook book{};
+    char state = 'H';
+
+    void shrink(OrderId id, std::uint32_t shares)
+    {
+        auto order = book.find(id);
+        expect(order != book.orders.end(), true);
+        order->qty -= shares;
+        if (order->qty == 0)
+        {
+            book.orders.erase(order);
+        }
+    }
+
+    void apply(const itch::Message& message)
+    {
+        std::visit(
+            detail::Overloaded{
+                [&](const itch::AddOrder& m)
+                {
+                    book.orders.push_back({
+                        .id = m.order_reference_number,
+                        .side = m.side == 'B' ? Side::BUY : Side::SELL,
+                        // the test instruments have no decimals, and ITCH has 4
+                        .price = m.price / 10'000,
+                        .qty = m.shares,
+                        .arrival = book.next_arrival++,
+                    });
+                },
+                [&](const itch::OrderExecuted& m)
+                {
+                    shrink(m.order_reference_number, m.executed_shares);
+                },
+                [&](const itch::OrderExecutedWithPrice& m)
+                {
+                    shrink(m.order_reference_number, m.executed_shares);
+                },
+                [&](const itch::OrderCancel& m)
+                {
+                    shrink(m.order_reference_number, m.cancelled_shares);
+                },
+                [&](const itch::OrderDelete& m)
+                {
+                    auto order = book.find(m.order_reference_number);
+                    expect(order != book.orders.end(), true);
+                    book.orders.erase(order);
+                },
+                [&](const itch::StockTradingAction& m)
+                {
+                    state = m.trading_state;
+                },
+                [](const auto&)
+                {
+                },
+            },
+            message);
+    }
+};
+
+auto itch_state(TradingStatus status) -> char
+{
+    switch (status)
+    {
+        case TradingStatus::CONTINUOUS:
+            return 'T';
+        case TradingStatus::AUCTION:
+            return 'Q';
+        case TradingStatus::CLOSED:
+        case TradingStatus::HALTED:
+            return 'H';
+    }
+    return '?';
+}
+
+// the books an ITCH client rebuilds from MoldUDP64 datagrams equal the engine's, order by order
+void itch_feed(std::uint64_t seed, int steps)
+{
+    Run run(seed);
+    FeedOutput output(itch::Encoder(instruments(), 0), moldudp64::Publisher("FEED"));
+    std::vector<ItchBook> books(instruments().size());
+    auto receive = [&](const std::vector<std::string>& datagrams)
+    {
+        for (const auto& datagram : datagrams)
+        {
+            auto packet = moldudp64::decode(datagram);
+            expect(packet.has_value(), true);
+            for (const auto& bytes : packet->messages)
+            {
+                auto message = itch::decode(bytes);
+                expect(message.has_value(), true);
+                auto locate = std::visit(
+                    [](const auto& m)
+                    {
+                        return m.header.stock_locate;
+                    },
+                    *message);
+                if (locate != 0)
+                {
+                    books[locate - 1].apply(*message);
+                }
+            }
+        }
+    };
+    receive(output.start(0));
+    for (int i = 0; i < steps; ++i)
+    {
+        failure_context = std::format("itch feed, seed {}, step {}", seed, i);
+        receive(output.publish(run.step(false).packets, run.now));
+        for (InstrumentId id = 1; id <= books.size(); ++id)
+        {
+            expect(books[id - 1].book.in_priority_order(), engine_book(run.exchange, id));
+            expect(
+                books[id - 1].state,
+                itch_state(run.exchange.engine.status(id).value_or(TradingStatus::CLOSED)));
+        }
+    }
+}
+
 // a damaged feed: a client that drops stale packets and recovers gaps from snapshots is right
 // every time it believes it is up to date
 void damaged_feed(std::uint64_t seed, int steps)
@@ -467,6 +593,7 @@ int main()
     {
         clean_feed(seed, 3'000);
         damaged_feed(seed, 3'000);
+        itch_feed(seed, 2'000);
     }
     std::println("market data tests passed");
 }
