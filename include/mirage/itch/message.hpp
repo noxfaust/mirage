@@ -182,11 +182,30 @@ struct OrderReplace
     }
 };
 
-// shortcut: only the messages a lit order book needs; add MPID, cross, imbalance, LULD and
-// circuit breaker messages when a feed sends them
+struct CrossTrade
+{
+    static constexpr char TYPE = 'Q';
+    Header header{};
+    std::uint64_t shares = 0;
+    Alpha<8> stock{};
+    std::uint32_t cross_price = 0;
+    std::uint64_t match_number = 0;
+    // O opening, C closing, H halt or IPO, I intraday
+    char cross_type = 'I';
+
+    constexpr auto fields(this auto& self)
+    {
+        return std::tie(
+            self.header, self.shares, self.stock, self.cross_price, self.match_number,
+            self.cross_type);
+    }
+};
+
+// shortcut: only the messages a lit order book needs; add MPID, imbalance, LULD and circuit
+// breaker messages when a feed sends them
 using Message = std::variant<
     SystemEvent, StockDirectory, StockTradingAction, AddOrder, OrderExecuted,
-    OrderExecutedWithPrice, OrderCancel, OrderDelete, OrderReplace>;
+    OrderExecutedWithPrice, OrderCancel, OrderDelete, OrderReplace, CrossTrade>;
 
 // one message body, without the MoldUDP64 length prefix
 inline auto decode(std::string_view bytes) -> std::optional<Message>
