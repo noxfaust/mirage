@@ -4,6 +4,7 @@
 
 #include "mirage/net/tcp_server.hpp"
 #include "mirage/net/udp_sender.hpp"
+#include "mirage/net/udp_server.hpp"
 #include "mirage/net/unique_fd.hpp"
 #include "support.hpp"
 
@@ -78,6 +79,27 @@ int main()
         sender->send("packet");
         expect(receive(receiver), std::string("packet"));
         expect(net::UdpSender::open("nowhere", 1).has_value(), false);
+    }
+    // udp server: reads what arrives and replies to whoever sent it
+    {
+        auto server = net::UdpServer::open("127.0.0.1", 0);
+        expect(server.has_value(), true);
+        expect(server->receive().empty(), true);
+        net::UniqueFd client(::socket(AF_INET, SOCK_DGRAM, 0));
+        auto mine = loopback(0);
+        ::bind(client.get(), reinterpret_cast<sockaddr*>(&mine), sizeof mine);
+        auto to = loopback(server->port());
+        ::sendto(client.get(), "ask", 3, 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+        std::vector<net::Datagram> got;
+        for (int i = 0; i < 100 && got.empty(); ++i)
+        {
+            got = server->receive();
+        }
+        expect(got.size(), std::size_t{1});
+        expect(got[0].bytes, std::string("ask"));
+        server->reply(got[0].from, "answer");
+        expect(receive(client), std::string("answer"));
+        expect(net::UdpServer::open("nowhere", 1).has_value(), false);
     }
     std::println("net tests passed");
 }
