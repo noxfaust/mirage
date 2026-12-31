@@ -58,7 +58,7 @@ existing feed and market data tests must pass untouched.
 `itch::Encoder` turns numbered engine packets into ITCH message bodies:
 `encode(const Packet&) -> std::vector<std::string>`. It's built from the instruments and the day's
 midnight, and `start() -> std::vector<std::string>` gives the opening messages: System Event `O`, then a
-Stock Directory for each instrument.
+Stock Directory and a Stock Trading Action (its initial status) for each instrument.
 
 | Engine update | ITCH |
 |---|---|
